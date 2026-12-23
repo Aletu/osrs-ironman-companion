@@ -1360,6 +1360,8 @@ function render() {
     ${renderDrawer()}
   `;
 
+  document.body.style.overflow = activeDrawer ? 'hidden' : '';
+  document.querySelector('.mobile-tabs .nav-item.active')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
 
   bindEvents();
 }

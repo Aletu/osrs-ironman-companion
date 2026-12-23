@@ -47,6 +47,8 @@
 html, body {
   margin: 0;
   padding: 0;
+  max-width: 100%;
+  overflow-x: clip;
   background-color: var(--osrs-background);
   color: var(--text-primary);
   font-family: var(--font-ui);
@@ -524,13 +526,15 @@ a:hover {
 
 .section {
   margin-bottom: 28px;
+  min-width: 0;
 }
 
 .section-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   margin-bottom: 12px;
 }
 
@@ -985,10 +989,16 @@ a:hover {
   padding: 10px 14px;
   font-size: 13px;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 16px;
+  overflow-wrap: break-word;
+}
+
+.notice > span {
+  min-width: 0;
+  flex: 1;
 }
 
 .notice.info { border-left: 3px solid var(--osrs-yellow); }
@@ -1003,7 +1013,7 @@ a:hover {
 
 @media (max-width: 860px) {
   .app-shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .sidebar {
@@ -1014,6 +1024,9 @@ a:hover {
     display: flex;
     flex-direction: column;
     gap: 8px;
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
     background-color: #262320;
     border-bottom: 2px solid var(--osrs-stone-shadow);
     padding: 12px 16px;
@@ -1027,14 +1040,22 @@ a:hover {
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    min-width: 0;
   }
 
   .mobile-tabs {
     display: flex;
     gap: 6px;
+    max-width: 100%;
     overflow-x: auto;
     white-space: nowrap;
     padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .mobile-tabs::-webkit-scrollbar {
+    display: none;
   }
 
   .mobile-tabs .nav-item {
@@ -1045,27 +1066,97 @@ a:hover {
   }
 
   .main {
-    padding: 16px 16px 40px;
+    padding: 16px 14px 40px;
+    max-width: 100%;
+  }
+
+  .page-title {
+    font-size: 19px;
+    overflow-wrap: break-word;
+  }
+
+  .page-header {
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .header-actions {
+    width: 100%;
   }
 
   .phase-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .phase-card {
+    padding: 10px;
+    min-width: 0;
   }
 
   .grid-2, .grid-3 {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .skills-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .milestone-card {
+    padding: 14px 14px;
+    min-width: 0;
+  }
+
+  .milestone-head {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+
   .step-row {
-    grid-template-columns: 24px 32px minmax(0, 1fr);
+    grid-template-columns: 22px 30px minmax(0, 1fr);
+    gap: 8px;
+    padding: 12px;
+  }
+
+  .step-title {
+    overflow-wrap: break-word;
   }
 
   .step-actions {
     grid-column: 3;
-    margin-top: 8px;
+    margin-top: 6px;
+    flex-wrap: wrap;
+  }
+
+  .osrs-parchment {
+    padding: 10px 12px;
+    overflow-wrap: break-word;
+  }
+
+  .filter-bar .input {
+    min-width: 0;
+    flex: 1 1 100%;
+    max-width: 100%;
+  }
+
+  .drawer {
+    max-width: 100%;
+    height: 100dvh;
+    padding: 0 16px 28px;
+  }
+}
+
+@media (max-width: 540px) {
+  .skills-grid {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 8px;
+  }
+
+  .skill-cell {
+    padding: 8px 10px;
+  }
+
+  .phase-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
