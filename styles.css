@@ -858,9 +858,9 @@ a:hover {
 
 .skill-input {
   width: 44px;
-  height: 24px;
-  text-align: right;
-  padding: 0 6px;
+  height: 26px;
+  text-align: center;
+  padding: 0 4px;
   background-color: #261E12;
   color: var(--osrs-yellow);
   border: 1px solid var(--osrs-stone-highlight);
@@ -868,6 +868,19 @@ a:hover {
   font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 600;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.skill-input::-webkit-outer-spin-button,
+.skill-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.skill-input:focus {
+  outline: 1px solid var(--osrs-yellow);
+  outline-offset: 1px;
 }
 
 .skill-cap {

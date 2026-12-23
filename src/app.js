@@ -1127,9 +1127,10 @@ function renderSkillsView() {
               <div class="skill-cell-lvl">
                 <input
                   class="skill-input"
-                  type="number"
-                  min="1"
-                  max="99"
+                  type="text"
+                  inputmode="numeric"
+                  pattern="[0-9]*"
+                  maxlength="2"
                   value="${val}"
                   data-skill-input="${skill}"
                   aria-label="${skill} level"
@@ -1461,6 +1462,11 @@ function bindEvents() {
   });
 
   document.querySelectorAll('[data-skill-input]').forEach((input) => {
+    input.addEventListener('focus', () => input.select());
+    input.addEventListener('input', () => {
+      const cleaned = input.value.replace(/\D+/g, '').slice(0, 2);
+      if (input.value !== cleaned) input.value = cleaned;
+    });
     input.addEventListener('change', () => {
       const skill = input.getAttribute('data-skill-input');
       const v = Math.max(1, Math.min(99, parseInt(input.value, 10) || 1));
