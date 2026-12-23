@@ -1,0 +1,1431 @@
+import { FALLBACK_WIKI_GUIDE } from './data/fallback-wiki.js';
+import {
+  SKILLS_ORDER,
+  PHASES,
+  MINIGAMES,
+  BOSSES,
+  UPKEEP_LOOPS,
+  FRESH_ACCOUNT_SKILLS,
+  EXAMPLE_MIDGAME_SKILLS,
+  EXAMPLE_MIDGAME_QUESTS,
+} from './data/progression.js';
+import {
+  fetchOptimalIronmanGuide,
+  fetchWikiSummary,
+  syncPlayerAccount,
+} from './services/osrsApi.js';
+
+const STATE_KEY = 'ironman_companion_state_v1';
+const WIKI_CACHE_KEY = 'ironman_companion_wiki_v1';
+
+// Uniform 16px, 1.5px stroke SVG line icons (unslop rule: zero emoji)
+const ICONS = {
+  compass: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="16.2 7.8 14.1 14.1 7.8 16.2 9.9 9.9 16.2 7.8"/></svg>',
+  scroll: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h12a2 2 0 0 0 2-2v-2H10v2a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v3h4"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/></svg>',
+  flame: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4"/></svg>',
+  shield: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+  grid: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>',
+  refresh: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>',
+  external: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>',
+  check: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+  x: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+  helm: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a7 7 0 0 0-7 7v7l3 3h8l3-3v-7a7 7 0 0 0-7-7z"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="12" y1="13" x2="12" y2="20"/></svg>',
+  chevronDown: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>',
+  chevronUp: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>',
+};
+
+function normQuest(name) {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/^(partially complete:|unlock:|start:)\s*/i, '')
+    .replace(/\s*\(miniquest\)$/i, '')
+    .replace(/[’']/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function loadState() {
+  const defaults = {
+    tab: 'next',
+    rsn: '',
+    mode: 'ironman',
+    lastSyncLabel: 'Manual levels',
+    skills: { ...FRESH_ACCOUNT_SKILLS },
+    completedQuests: {}, // normalized quest name -> true
+    completedSteps: {},  // stepId -> true (for non-quest / partial / diary steps)
+    skippedSteps: {},    // stepId -> true
+    completedMilestones: {},
+    skippedMilestones: {},
+    upkeepDone: {},
+    bossKc: {},
+    questPhase: 1,
+    questSearch: '',
+    showDoneQuests: false,
+    milestoneFilter: 'all',
+    bossFilter: 'all',
+  };
+  try {
+    const raw = localStorage.getItem(STATE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    return {
+      ...defaults,
+      ...parsed,
+      skills: { ...FRESH_ACCOUNT_SKILLS, ...(parsed.skills || {}) },
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function loadWikiGuide() {
+  try {
+    const raw = localStorage.getItem(WIKI_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed?.steps?.length > 50) return parsed;
+    }
+  } catch {
+    // fallback
+  }
+  return FALLBACK_WIKI_GUIDE;
+}
+
+const state = loadState();
+let wikiGuide = loadWikiGuide();
+let wikiStatus = {
+  syncing: false,
+  liveSynced: wikiGuide !== FALLBACK_WIKI_GUIDE && Boolean(wikiGuide.liveSynced),
+  message: null,
+  notice: null, // { type: 'info' | 'ok' | 'err', text: string }
+};
+let accountSyncing = false;
+const expandedSteps = new Set();
+const wikiSummaryCache = new Map();
+let activeDrawer = null; // { type: 'minigame' | 'boss' | 'quest', id: string }
+
+function saveState() {
+  try {
+    localStorage.setItem(STATE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function calcCombatLevel(skills) {
+  const def = skills.Defence || 1;
+  const hp = skills.Hitpoints || 10;
+  const pray = skills.Prayer || 1;
+  const att = skills.Attack || 1;
+  const str = skills.Strength || 1;
+  const rng = skills.Ranged || 1;
+  const mag = skills.Magic || 1;
+  const base = 0.25 * (def + hp + Math.floor(pray / 2));
+  const melee = 0.325 * (att + str);
+  const range = 0.325 * Math.floor(rng * 1.5);
+  const mage = 0.325 * Math.floor(mag * 1.5);
+  return Math.floor(base + Math.max(melee, range, mage));
+}
+
+function calcTotalLevel(skills) {
+  return SKILLS_ORDER.reduce((sum, s) => sum + (Number(skills[s]) || 1), 0);
+}
+
+function isQuestDone(canonicalName) {
+  return Boolean(state.completedQuests[normQuest(canonicalName)]);
+}
+
+function isStepDone(step) {
+  if (step.kind === 'train') {
+    if (state.completedSteps[step.id]) return true;
+    if (step.skill && step.targetLevel) {
+      return (state.skills[step.skill] || 1) >= step.targetLevel;
+    }
+    return false;
+  }
+  if (step.kind === 'quest' || step.kind === 'miniquest') {
+    return isQuestDone(step.canonical) || Boolean(state.completedSteps[step.id]);
+  }
+  return Boolean(state.completedSteps[step.id]);
+}
+
+function calcQuestPoints() {
+  let qp = 0;
+  const seen = new Set();
+  for (const step of wikiGuide.steps) {
+    if (step.kind !== 'train' && step.qp > 0 && isStepDone(step)) {
+      const key = normQuest(step.canonical);
+      if (!seen.has(key)) {
+        seen.add(key);
+        qp += step.qp;
+      }
+    }
+  }
+  return qp;
+}
+
+function evaluateMilestone(item) {
+  const done = Boolean(state.completedMilestones[item.id]);
+  const skipped = Boolean(state.skippedMilestones[item.id]);
+  const combat = calcCombatLevel(state.skills);
+  const checks = [];
+  let hardMissing = 0;
+  let hardClose = 0;
+
+  for (const [skill, req] of Object.entries(item.reqSkills || {})) {
+    const cur = state.skills[skill] || 1;
+    const diff = req - cur;
+    const status = diff <= 0 ? 'met' : diff <= 5 ? 'close' : 'missing';
+    if (status === 'missing') hardMissing++;
+    if (status === 'close') hardClose++;
+    checks.push({ label: `${req} ${skill}`, cur, req, status, kind: 'skill' });
+  }
+
+  if (item.reqCombat) {
+    const diff = item.reqCombat - combat;
+    const status = diff <= 0 ? 'met' : diff <= 8 ? 'close' : 'missing';
+    if (status === 'missing') hardMissing++;
+    if (status === 'close') hardClose++;
+    checks.push({ label: `${item.reqCombat} Combat`, cur: combat, req: item.reqCombat, status, kind: 'combat' });
+  }
+
+  for (const q of item.reqQuests || []) {
+    const met = isQuestDone(q);
+    if (!met) hardMissing++;
+    checks.push({ label: q, status: met ? 'met' : 'missing', kind: 'quest' });
+  }
+
+  // Evaluate comfortable combat recommendations separately for bosses
+  const combatChecks = [];
+  let recGaps = 0;
+  if (item.recommendedCombat) {
+    for (const [skill, rec] of Object.entries(item.recommendedCombat)) {
+      const cur = state.skills[skill] || 1;
+      const diff = rec - cur;
+      const status = diff <= 0 ? 'met' : diff <= 5 ? 'close' : 'missing';
+      if (diff > 0) recGaps++;
+      combatChecks.push({ label: `${rec} ${skill}`, cur, rec, status });
+    }
+  }
+
+  let readiness = 'ready';
+  let readinessText = 'Ready now';
+  if (done) {
+    readiness = 'done';
+    readinessText = 'Completed';
+  } else if (skipped) {
+    readiness = 'skipped';
+    readinessText = 'Skipped';
+  } else if (hardMissing === 0 && hardClose === 0) {
+    if (item.recommendedCombat && recGaps > 0) {
+      readiness = 'close';
+      readinessText = 'Unlocked, under stats';
+    } else {
+      readiness = 'ready';
+      readinessText = 'Ready now';
+    }
+  } else if (hardMissing === 0 && hardClose > 0) {
+    readiness = 'close';
+    readinessText = 'Close (within 5 lvls)';
+  } else if (hardMissing === 1 && hardClose === 0 && checks.some((c) => c.kind === 'quest' && c.status === 'missing')) {
+    readiness = 'close';
+    readinessText = 'Needs 1 quest';
+  } else {
+    readiness = 'locked';
+    readinessText = `Missing ${hardMissing + hardClose} reqs`;
+  }
+
+  return { done, skipped, readiness, readinessText, checks, combatChecks };
+}
+
+function getPhaseStats(phaseId) {
+  const items = wikiGuide.steps.filter((s) => s.phase === phaseId);
+  const done = items.filter((s) => isStepDone(s) || state.skippedSteps[s.id]).length;
+  const pct = items.length ? Math.round((done / items.length) * 100) : 0;
+  return { total: items.length, done, pct };
+}
+
+function setNotice(type, text) {
+  wikiStatus.notice = { type, text };
+  render();
+}
+
+async function refreshWikiGuide(silent = false) {
+  if (wikiStatus.syncing) return;
+  wikiStatus.syncing = true;
+  if (!silent) render();
+  try {
+    const fresh = await fetchOptimalIronmanGuide();
+    fresh.liveSynced = true;
+    wikiGuide = fresh;
+    wikiStatus.liveSynced = true;
+    try {
+      localStorage.setItem(WIKI_CACHE_KEY, JSON.stringify(fresh));
+    } catch {
+      // ignore storage errors
+    }
+    if (!silent) {
+      setNotice('ok', `Synced live OSRS Wiki Optimal Ironman Guide (rev. ${fresh.revid}, ${fresh.steps.length} steps)`);
+    }
+  } catch (err) {
+    if (!silent) {
+      setNotice('info', `Using bundled Dec 2026 Wiki snapshot (rev. ${wikiGuide.revid}). Live fetch blocked or offline: ${err.message}`);
+    }
+  } finally {
+    wikiStatus.syncing = false;
+    render();
+  }
+}
+
+async function handleAccountSync(rsnInput, modeInput) {
+  if (accountSyncing) return;
+  const rsn = (rsnInput ?? state.rsn).trim();
+  if (!rsn) {
+    setNotice('err', 'Enter an Old School RuneScape username to sync');
+    return;
+  }
+  accountSyncing = true;
+  state.rsn = rsn;
+  if (modeInput) state.mode = modeInput;
+  saveState();
+  render();
+
+  try {
+    const res = await syncPlayerAccount(rsn, state.mode);
+    // Merge levels
+    for (const [skill, lvl] of Object.entries(res.levels)) {
+      if (SKILLS_ORDER.includes(skill)) {
+        state.skills[skill] = lvl;
+      }
+    }
+    // Merge WikiSync completed quests (status === 2 means completed)
+    let questsImported = 0;
+    for (const [qName, qStatus] of Object.entries(res.quests)) {
+      if (qStatus === 2) {
+        state.completedQuests[normQuest(qName)] = true;
+        questsImported++;
+      }
+    }
+    if (Object.keys(res.bossKc).length > 0) {
+      state.bossKc = { ...state.bossKc, ...res.bossKc };
+    }
+    state.lastSyncLabel = `Synced via ${res.sources.join(' + ')}`;
+    saveState();
+    const extra = questsImported > 0 ? `, ${questsImported} quests marked complete` : '';
+    const noteText = res.notes.length ? ` (${res.notes[0]})` : '';
+    setNotice('ok', `Synced ${res.rsn} from ${res.sources.join(' and ')}${extra}${noteText}`);
+  } catch (err) {
+    setNotice('err', err.message || 'Account sync failed');
+  } finally {
+    accountSyncing = false;
+    render();
+  }
+}
+
+async function openDrawer(type, id) {
+  activeDrawer = { type, id };
+  render();
+
+  let wikiTitle = null;
+  if (type === 'minigame') {
+    const item = MINIGAMES.find((m) => m.id === id);
+    wikiTitle = item?.wikiTitle;
+  } else if (type === 'boss') {
+    const item = BOSSES.find((b) => b.id === id);
+    wikiTitle = item?.wikiTitle;
+  } else if (type === 'quest') {
+    const item = wikiGuide.steps.find((s) => s.id === id);
+    wikiTitle = item?.canonical;
+  }
+
+  if (wikiTitle && !wikiSummaryCache.has(wikiTitle)) {
+    wikiSummaryCache.set(wikiTitle, { loading: true });
+    render();
+    try {
+      const summary = await fetchWikiSummary(wikiTitle);
+      wikiSummaryCache.set(wikiTitle, { loading: false, data: summary });
+    } catch (err) {
+      wikiSummaryCache.set(wikiTitle, { loading: false, error: err.message });
+    }
+    render();
+  }
+}
+
+function closeDrawer() {
+  activeDrawer = null;
+  render();
+}
+
+function toggleStepDone(stepId) {
+  const step = wikiGuide.steps.find((s) => s.id === stepId);
+  if (!step) return;
+  const currentlyDone = isStepDone(step);
+  if (step.kind === 'quest' || step.kind === 'miniquest') {
+    const key = normQuest(step.canonical);
+    if (currentlyDone) {
+      delete state.completedQuests[key];
+      delete state.completedSteps[step.id];
+    } else {
+      state.completedQuests[key] = true;
+      state.completedSteps[step.id] = true;
+      delete state.skippedSteps[step.id];
+    }
+  } else if (step.kind === 'train') {
+    if (currentlyDone) {
+      delete state.completedSteps[step.id];
+    } else {
+      state.completedSteps[step.id] = true;
+      if (step.skill && step.targetLevel && (state.skills[step.skill] || 1) < step.targetLevel) {
+        state.skills[step.skill] = step.targetLevel;
+      }
+    }
+  } else {
+    if (currentlyDone) delete state.completedSteps[step.id];
+    else {
+      state.completedSteps[step.id] = true;
+      delete state.skippedSteps[step.id];
+    }
+  }
+  saveState();
+  render();
+}
+
+function toggleStepSkip(stepId) {
+  if (state.skippedSteps[stepId]) delete state.skippedSteps[stepId];
+  else state.skippedSteps[stepId] = true;
+  saveState();
+  render();
+}
+
+function toggleMilestoneDone(id) {
+  if (state.completedMilestones[id]) delete state.completedMilestones[id];
+  else {
+    state.completedMilestones[id] = true;
+    delete state.skippedMilestones[id];
+  }
+  saveState();
+  render();
+}
+
+function toggleMilestoneSkip(id) {
+  if (state.skippedMilestones[id]) delete state.skippedMilestones[id];
+  else {
+    state.skippedMilestones[id] = true;
+    delete state.completedMilestones[id];
+  }
+  saveState();
+  render();
+}
+
+function applyPreset(preset) {
+  if (preset === 'fresh') {
+    state.rsn = '';
+    state.mode = 'ironman';
+    state.skills = { ...FRESH_ACCOUNT_SKILLS };
+    state.completedQuests = {};
+    state.completedSteps = {};
+    state.skippedSteps = {};
+    state.completedMilestones = {};
+    state.skippedMilestones = {};
+    state.bossKc = {};
+    state.questPhase = 1;
+    state.lastSyncLabel = 'Fresh ironman preset';
+    setNotice('ok', 'Reset to fresh Ironman (level 3 combat, 0 quest points)');
+  } else if (preset === 'midgame') {
+    state.rsn = 'Midgame Preview';
+    state.mode = 'ironman';
+    state.skills = { ...EXAMPLE_MIDGAME_SKILLS };
+    state.completedQuests = {};
+    for (const q of EXAMPLE_MIDGAME_QUESTS) {
+      state.completedQuests[normQuest(q)] = true;
+    }
+    state.completedSteps = {};
+    state.completedMilestones = { wintertodt: true, tempoross: true, scurrius: true, 'crazy-arch': true };
+    state.bossKc = { wintertodt: 142, tempoross: 64, scurrius: 38, barrows: 19, lunar_chests: 4 };
+    state.questPhase = 3;
+    state.lastSyncLabel = 'Mid-game example preset';
+    setNotice('ok', 'Loaded example mid-game Ironman (base 60s, Fairy Rings & Monkey Madness I complete)');
+  }
+  saveState();
+  render();
+}
+
+function exportBackup() {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `ironman-companion-${(state.rsn || 'fresh').toLowerCase().replace(/\s+/g, '-')}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ── Render Views ─────────────────────────────────────────────────────────────
+
+function renderSidebar() {
+  const combat = calcCombatLevel(state.skills);
+  const total = calcTotalLevel(state.skills);
+  const qp = calcQuestPoints();
+  const maxQp = wikiGuide.steps.reduce((m, s) => (s.totalQp && s.totalQp > m ? s.totalQp : m), 356);
+
+  const readyMinigames = MINIGAMES.filter((m) => evaluateMilestone(m).readiness === 'ready').length;
+  const readyBosses = BOSSES.filter((b) => evaluateMilestone(b).readiness === 'ready').length;
+  const remainingSteps = wikiGuide.steps.filter((s) => !isStepDone(s) && !state.skippedSteps[s.id]).length;
+
+  const navItems = [
+    { id: 'next', label: 'Next up', icon: ICONS.compass, count: null },
+    { id: 'quests', label: 'Quest path', icon: ICONS.scroll, count: remainingSteps },
+    { id: 'minigames', label: 'Minigames', icon: ICONS.flame, count: readyMinigames },
+    { id: 'bosses', label: 'Bosses and gear', icon: ICONS.shield, count: readyBosses },
+    { id: 'skills', label: 'Skills and sync', icon: ICONS.grid, count: total },
+  ];
+
+  const navHtml = navItems.map((n) => `
+    <button class="nav-item ${state.tab === n.id ? 'active' : ''}" data-nav="${n.id}">
+      <span class="nav-icon">${n.icon}</span>
+      <span>${n.label}</span>
+      ${n.count !== null ? `<span class="nav-count">${n.count}</span>` : ''}
+    </button>
+  `).join('');
+
+  return `
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">${ICONS.helm}</div>
+        <div>
+          <div class="brand-title">Ironman Companion</div>
+          <div class="brand-sub">OSRS progression guide</div>
+        </div>
+      </div>
+
+      <nav class="nav-group" aria-label="Main navigation">
+        <div class="nav-section-label">Planner</div>
+        ${navHtml}
+      </nav>
+
+      <div class="osrs-window account-box">
+        <div class="account-header">
+          <span class="account-name">${escapeHtml(state.rsn || 'Fresh ironman')}</span>
+          <span class="account-mode">${escapeHtml(state.mode)}</span>
+        </div>
+        <div class="stat-strip">
+          <div class="osrs-slot stat-mini">
+            <span class="stat-mini-val tabular">${combat}</span>
+            <span class="stat-mini-lbl">Combat</span>
+          </div>
+          <div class="osrs-slot stat-mini">
+            <span class="stat-mini-val tabular">${total}</span>
+            <span class="stat-mini-lbl">Total</span>
+          </div>
+          <div class="osrs-slot stat-mini">
+            <span class="stat-mini-val tabular">${qp}/${maxQp}</span>
+            <span class="stat-mini-lbl">QP</span>
+          </div>
+        </div>
+        <div class="wiki-meta">
+          <div class="wiki-meta-row">
+            <span>Wiki guide</span>
+            <span class="tabular">rev. ${wikiGuide.revid}</span>
+          </div>
+          <button class="btn btn-sm" id="btn-refresh-wiki" ${wikiStatus.syncing ? 'disabled' : ''}>
+            ${ICONS.refresh}
+            <span>${wikiStatus.syncing ? 'Refreshing wiki' : 'Refresh from wiki'}</span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="mobile-bar">
+      <div class="mobile-top">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <div class="brand-mark" style="width:28px;height:28px;">${ICONS.helm}</div>
+          <div>
+            <div class="brand-title" style="font-size:14px;">Ironman Companion</div>
+            <div class="brand-sub tabular">Cmb ${combat} · Total ${total} · ${qp} QP</div>
+          </div>
+        </div>
+        <button class="btn btn-sm" id="btn-refresh-wiki-mobile" ${wikiStatus.syncing ? 'disabled' : ''}>
+          ${ICONS.refresh}
+          <span>Wiki</span>
+        </button>
+      </div>
+      <div class="mobile-tabs">
+        ${navItems.map((n) => `
+          <button class="nav-item ${state.tab === n.id ? 'active' : ''}" data-nav="${n.id}">
+            <span>${n.label}</span>
+          </button>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderPhaseStrip(activePhase) {
+  return `
+    <div class="phase-strip">
+      ${PHASES.map((p) => {
+        const stats = getPhaseStats(p.id);
+        return `
+          <button class="osrs-window phase-card ${activePhase === p.id ? 'active' : ''}" data-select-phase="${p.id}">
+            <div class="phase-card-top">
+              <span>${p.short}</span>
+              <span class="tabular">${stats.done}/${stats.total}</span>
+            </div>
+            <div class="phase-card-name">${p.name}</div>
+            <div class="progress-track">
+              <div class="progress-fill ${stats.pct === 100 ? 'green' : ''}" style="width:${stats.pct}%"></div>
+            </div>
+          </button>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+function renderStepRow(step, compact = false) {
+  const done = isStepDone(step);
+  const skipped = Boolean(state.skippedSteps[step.id]);
+  const isExpanded = expandedSteps.has(step.id);
+
+  if (step.kind === 'train') {
+    const cur = step.skill ? (state.skills[step.skill] || 1) : null;
+    const needed = step.targetLevel;
+    return `
+      <div class="step-row is-train ${done || skipped ? 'is-done' : ''}">
+        <button class="osrs-check ${done ? 'checked' : skipped ? 'skipped' : ''}" data-toggle-step="${step.id}" aria-label="Mark training step complete">
+          ${done ? ICONS.check : ''}
+        </button>
+        <div class="step-num tabular">#${step.order}</div>
+        <div class="step-body">
+          <div class="step-title-line">
+            <span class="dot ${done ? 'dot-green' : 'dot-yellow'}"></span>
+            <span class="step-title" data-toggle-step="${step.id}">${escapeHtml(step.title)}</span>
+          </div>
+          ${step.skill && needed ? `
+            <div class="step-subline">
+              <span class="tabular">Current ${step.skill}: ${cur} / ${needed}</span>
+              ${cur >= needed ? '<span class="status-label done">Level reached</span>' : `<span class="status-label close">${needed - cur} levels to go</span>`}
+            </div>
+          ` : ''}
+        </div>
+        <div class="step-actions">
+          ${!done ? `<button class="btn btn-sm btn-ghost" data-skip-step="${step.id}">${skipped ? 'Unskip' : 'Skip'}</button>` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  const gainsHtml = (step.levelGains || [])
+    .map((g) => `<span class="meta-chip tabular">${g.level} ${escapeHtml(g.skill)}</span>`)
+    .join('');
+
+  return `
+    <div class="step-row ${done || skipped ? 'is-done' : ''}">
+      <button class="osrs-check ${done ? 'checked' : skipped ? 'skipped' : ''}" data-toggle-step="${step.id}" aria-label="Mark ${escapeHtml(step.title)} complete">
+        ${done ? ICONS.check : ''}
+      </button>
+      <div class="step-num tabular">#${step.order}</div>
+      <div class="step-body">
+        <div class="step-title-line">
+          <span class="dot ${done ? 'dot-green' : step.kind === 'diary' ? 'dot-blue' : 'dot-yellow'}"></span>
+          <span class="step-title" data-open-drawer="quest:${step.id}">${escapeHtml(step.title)}</span>
+          ${step.qp > 0 ? `<span class="meta-chip tabular">+${step.qp} QP</span>` : ''}
+          ${gainsHtml}
+        </div>
+        <div class="step-subline">
+          ${step.location ? `<span>Location: ${escapeHtml(step.location)}</span>` : ''}
+          ${step.totalQp ? `<span class="tabular">Total ${step.totalQp} QP</span>` : ''}
+        </div>
+        ${step.notes && isExpanded ? `
+          <div class="osrs-parchment step-notes-preview">
+            <strong>Ironman routing note:</strong> ${escapeHtml(step.notes)}
+          </div>
+        ` : ''}
+      </div>
+      <div class="step-actions">
+        ${step.notes ? `
+          <button class="btn btn-sm btn-ghost" data-expand-step="${step.id}">
+            ${isExpanded ? ICONS.chevronUp : ICONS.chevronDown}
+            <span>${isExpanded ? 'Hide note' : 'Note'}</span>
+          </button>
+        ` : ''}
+        ${!compact ? `
+          <a class="btn btn-sm btn-ghost" href="${escapeHtml(step.wikiUrl)}" target="_blank" rel="noopener noreferrer">
+            <span>Wiki</span>
+            ${ICONS.external}
+          </a>
+        ` : ''}
+      </div>
+    </div>
+  `;
+}
+
+function renderMilestoneCard(item, type) {
+  const ev = evaluateMilestone(item);
+  const kc = type === 'boss' && item.womKey && state.bossKc[item.womKey] !== undefined
+    ? state.bossKc[item.womKey]
+    : null;
+
+  const dotClass =
+    ev.readiness === 'ready' || ev.readiness === 'done' ? 'dot-green'
+    : ev.readiness === 'close' ? 'dot-yellow'
+    : ev.readiness === 'skipped' ? 'dot-muted'
+    : 'dot-red';
+
+  const reqPills = ev.checks.slice(0, 5).map((c) => `
+    <span class="req-pill ${c.status} tabular">${escapeHtml(c.label)}</span>
+  `).join('');
+
+  return `
+    <div class="osrs-window milestone-card ${ev.done || ev.skipped ? 'is-done' : ''}" data-open-drawer="${type}:${item.id}">
+      <div class="milestone-head">
+        <div>
+          <h3 class="milestone-title">${escapeHtml(item.name)}</h3>
+          <div class="milestone-sub">
+            Phase ${item.phase} · ${escapeHtml(item.category || item.tier)}
+            ${item.playstyle === 'optional' ? ' · Optional' : ''}
+            ${kc !== null ? ` · <span class="tabular">${kc} KC</span>` : ''}
+          </div>
+        </div>
+        <span class="status-label ${ev.readiness}">
+          <span class="dot ${dotClass}"></span>
+          <span>${ev.readinessText}</span>
+        </span>
+      </div>
+
+      <p class="milestone-copy">${escapeHtml(item.whyItMatters)}</p>
+
+      ${reqPills ? `<div class="req-list">${reqPills}</div>` : ''}
+
+      <div class="milestone-foot">
+        <span class="milestone-foot-text">${type === 'minigame' ? `Stop: ${escapeHtml(item.practicalStop)}` : `Drop: ${escapeHtml(item.targetDrops[0])}`}</span>
+        <span style="color:var(--osrs-yellow);flex-shrink:0;">Details</span>
+      </div>
+    </div>
+  `;
+}
+
+function renderNextUpView() {
+  const nextSteps = wikiGuide.steps
+    .filter((s) => !isStepDone(s) && !state.skippedSteps[s.id])
+    .slice(0, 5);
+
+  const currentPhaseId = nextSteps[0]?.phase || 5;
+  const currentPhase = PHASES.find((p) => p.id === currentPhaseId) || PHASES[0];
+
+  const readyOrCloseMinigames = MINIGAMES
+    .map((m) => ({ item: m, ev: evaluateMilestone(m) }))
+    .filter((x) => !x.ev.done && !x.ev.skipped && (x.ev.readiness === 'ready' || x.ev.readiness === 'close'))
+    .slice(0, 4);
+
+  const readyOrCloseBosses = BOSSES
+    .map((b) => ({ item: b, ev: evaluateMilestone(b) }))
+    .filter((x) => !x.ev.done && !x.ev.skipped && (x.ev.readiness === 'ready' || x.ev.readiness === 'close'))
+    .slice(0, 4);
+
+  const isBrandNew = calcTotalLevel(state.skills) <= 35 && calcQuestPoints() === 0;
+
+  return `
+    <header class="page-header">
+      <div>
+        <h1 class="page-title">Next up for ${escapeHtml(state.rsn || 'your ironman')}</h1>
+        <p class="page-desc">${escapeHtml(currentPhase.short)}: ${escapeHtml(currentPhase.summary)}</p>
+      </div>
+      <div class="header-actions">
+        ${isBrandNew ? `<button class="btn" data-preset="midgame">Preview mid-game account</button>` : ''}
+        <button class="btn btn-primary" data-nav="skills">Sync RSN or edit stats</button>
+      </div>
+    </header>
+
+    ${renderNotice()}
+
+    ${isBrandNew ? `
+      <div class="osrs-parchment section">
+        <strong>Starting fresh on Tutorial Island or Lumbridge:</strong> Follow the first 12 steps below straight from the live OSRS Wiki Optimal Ironman Quest Guide. Grab the 10,000 gp from Stronghold of Security, unlock Varlamore and Sailing early, and skip slow level 1–30 skill training with quest rewards.
+      </div>
+    ` : ''}
+
+    ${renderPhaseStrip(currentPhaseId)}
+
+    <section class="section">
+      <div class="section-head">
+        <h2 class="section-title">Next 5 steps in optimal ironman order</h2>
+        <button class="btn btn-sm btn-ghost" data-nav="quests">View all ${wikiGuide.steps.length} steps</button>
+      </div>
+      <div class="osrs-window list-window">
+        ${nextSteps.length
+          ? nextSteps.map((s) => renderStepRow(s, true)).join('')
+          : '<div style="padding:20px;color:var(--text-secondary);">All optimal quest steps are checked off.</div>'}
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2 class="section-title">Minigames ready or within reach</h2>
+        <button class="btn btn-sm btn-ghost" data-nav="minigames">All minigames</button>
+      </div>
+      ${readyOrCloseMinigames.length ? `
+        <div class="grid-2">
+          ${readyOrCloseMinigames.map((x) => renderMilestoneCard(x.item, 'minigame')).join('')}
+        </div>
+      ` : `
+        <div class="osrs-window" style="padding:16px 20px;color:var(--text-secondary);">
+          No minigames meet your current levels yet. First big unlock is <strong>Tempoross</strong> at 35 Fishing or <strong>Wintertodt</strong> at 50 Firemaking.
+        </div>
+      `}
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2 class="section-title">Bosses and gear upgrades on your radar</h2>
+        <button class="btn btn-sm btn-ghost" data-nav="bosses">All bosses</button>
+      </div>
+      ${readyOrCloseBosses.length ? `
+        <div class="grid-2">
+          ${readyOrCloseBosses.map((x) => renderMilestoneCard(x.item, 'boss')).join('')}
+        </div>
+      ` : `
+        <div class="osrs-window" style="padding:16px 20px;color:var(--text-secondary);">
+          Focus on early quests and 43 Prayer (Protection Prayers) first. Your first PvM targets open up at <strong>Scurrius</strong> and <strong>Crazy Archaeologist</strong> (Rune Crossbow).
+        </div>
+      `}
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2 class="section-title">Ironman upkeep habits</h2>
+        <button class="btn btn-sm btn-ghost" id="btn-reset-upkeep">Reset checks</button>
+      </div>
+      <div class="osrs-window list-window">
+        ${UPKEEP_LOOPS.map((u) => {
+          const unlocked = (u.reqQuests || []).every(isQuestDone)
+            && Object.entries(u.reqSkills || {}).every(([s, r]) => (state.skills[s] || 1) >= r);
+          const checked = Boolean(state.upkeepDone[u.id]);
+          return `
+            <div class="upkeep-row ${checked ? 'is-done' : ''}">
+              <button class="osrs-check ${checked ? 'checked' : ''}" data-toggle-upkeep="${u.id}" aria-label="Check ${escapeHtml(u.name)}">
+                ${checked ? ICONS.check : ''}
+              </button>
+              <div style="min-width:0;flex:1;">
+                <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+                  <span style="font-weight:500;color:var(--text-primary);">${escapeHtml(u.name)}</span>
+                  <span class="meta-chip">${escapeHtml(u.cadence)}</span>
+                  <span class="status-label ${unlocked ? 'ready' : 'locked'}">
+                    <span class="dot ${unlocked ? 'dot-green' : 'dot-muted'}"></span>
+                    <span>${unlocked ? 'Unlocked' : escapeHtml(u.unlock)}</span>
+                  </span>
+                </div>
+                <div style="font-size:12px;color:var(--text-secondary);margin-top:4px;">${escapeHtml(u.why)}</div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </section>
+  `;
+}
+
+function renderQuestsView() {
+  const search = state.questSearch.trim().toLowerCase();
+  const filtered = wikiGuide.steps.filter((s) => {
+    if (!search && state.questPhase !== 0 && s.phase !== state.questPhase) return false;
+    if (!state.showDoneQuests && (isStepDone(s) || state.skippedSteps[s.id])) return false;
+    if (search) {
+      const hay = `${s.title} ${s.notes || ''} ${s.location || ''} ${s.skill || ''}`.toLowerCase();
+      if (!hay.includes(search)) return false;
+    }
+    return true;
+  });
+
+  const activePhaseObj = PHASES.find((p) => p.id === state.questPhase);
+
+  return `
+    <header class="page-header">
+      <div>
+        <h1 class="page-title">Optimal ironman quest path</h1>
+        <p class="page-desc">
+          Parsed from OSRS Wiki rev. <span class="tabular">${wikiGuide.revid}</span> (${wikiGuide.steps.length} quests and training breakpoints). Click any quest for routing notes and live wiki summary.
+        </p>
+      </div>
+      <div class="header-actions">
+        <a class="btn" href="${wikiGuide.sourceUrl}" target="_blank" rel="noopener noreferrer">
+          <span>Open Wiki page</span>
+          ${ICONS.external}
+        </a>
+        <button class="btn btn-primary" id="btn-refresh-wiki-main" ${wikiStatus.syncing ? 'disabled' : ''}>
+          ${ICONS.refresh}
+          <span>${wikiStatus.syncing ? 'Syncing' : 'Refresh live'}</span>
+        </button>
+      </div>
+    </header>
+
+    ${renderNotice()}
+    ${renderPhaseStrip(state.questPhase)}
+
+    <div class="filter-bar">
+      <input class="input" id="quest-search" type="search" placeholder="Filter quests, skills, or notes" value="${escapeHtml(state.questSearch)}" />
+      <button class="btn btn-sm ${state.questPhase === 0 ? 'btn-primary' : ''}" data-select-phase="0">All phases</button>
+      <button class="btn btn-sm ${state.showDoneQuests ? 'btn-primary' : ''}" id="btn-toggle-done-quests">
+        ${state.showDoneQuests ? 'Showing completed' : 'Hide completed'}
+      </button>
+      <span class="section-sub tabular" style="margin-left:auto;">${filtered.length} steps shown</span>
+    </div>
+
+    ${activePhaseObj && !search ? `
+      <div class="osrs-parchment section" style="margin-bottom:16px;">
+        <strong>${escapeHtml(activePhaseObj.short)} — ${escapeHtml(activePhaseObj.name)}:</strong> ${escapeHtml(activePhaseObj.summary)}
+      </div>
+    ` : ''}
+
+    <div class="osrs-window list-window">
+      ${filtered.length
+        ? filtered.map((s) => renderStepRow(s, false)).join('')
+        : '<div style="padding:24px;color:var(--text-secondary);">No matching steps in this phase. Toggle "Showing completed" or switch phases above.</div>'}
+    </div>
+  `;
+}
+
+function renderMinigamesView() {
+  const items = MINIGAMES.filter((m) => {
+    const ev = evaluateMilestone(m);
+    if (state.milestoneFilter === 'ready') return ev.readiness === 'ready';
+    if (state.milestoneFilter === 'close') return ev.readiness === 'ready' || ev.readiness === 'close';
+    if (state.milestoneFilter === 'core') return m.playstyle === 'core';
+    return true;
+  });
+
+  return `
+    <header class="page-header">
+      <div>
+        <h1 class="page-title">Minigames and skilling breakpoints</h1>
+        <p class="page-desc">When to start each Ironman minigame, practical stop points to avoid burnout, and max-efficiency alternatives.</p>
+      </div>
+    </header>
+
+    ${renderNotice()}
+
+    <div class="filter-bar">
+      ${[
+        ['all', 'All minigames'],
+        ['ready', 'Ready now'],
+        ['close', 'Ready or close'],
+        ['core', 'Core only'],
+      ].map(([val, lbl]) => `
+        <button class="btn btn-sm ${state.milestoneFilter === val ? 'btn-primary' : ''}" data-milestone-filter="${val}">${lbl}</button>
+      `).join('')}
+      <span class="section-sub tabular" style="margin-left:auto;">${items.length} shown</span>
+    </div>
+
+    <div class="grid-2">
+      ${items.map((m) => renderMilestoneCard(m, 'minigame')).join('')}
+    </div>
+  `;
+}
+
+function renderBossesView() {
+  const items = BOSSES.filter((b) => {
+    const ev = evaluateMilestone(b);
+    if (state.bossFilter === 'ready') return ev.readiness === 'ready';
+    if (state.bossFilter === 'close') return ev.readiness === 'ready' || ev.readiness === 'close';
+    if (state.bossFilter === 'core') return b.playstyle === 'core';
+    return true;
+  });
+
+  return `
+    <header class="page-header">
+      <div>
+        <h1 class="page-title">Bosses and gear readiness</h1>
+        <p class="page-desc">Recommended combat levels, prerequisites, target drops, and when it is fine to move on. Click any boss for combat comparisons and live wiki details.</p>
+      </div>
+    </header>
+
+    ${renderNotice()}
+
+    <div class="filter-bar">
+      ${[
+        ['all', 'All bosses'],
+        ['ready', 'Ready now'],
+        ['close', 'Unlocked or close'],
+        ['core', 'Core progression'],
+      ].map(([val, lbl]) => `
+        <button class="btn btn-sm ${state.bossFilter === val ? 'btn-primary' : ''}" data-boss-filter="${val}">${lbl}</button>
+      `).join('')}
+      <span class="section-sub tabular" style="margin-left:auto;">${items.length} shown</span>
+    </div>
+
+    <div class="grid-2">
+      ${items.map((b) => renderMilestoneCard(b, 'boss')).join('')}
+    </div>
+  `;
+}
+
+function renderSkillsView() {
+  const combat = calcCombatLevel(state.skills);
+  const total = calcTotalLevel(state.skills);
+  const qp = calcQuestPoints();
+  const caps = wikiGuide.questCapeReqs || {};
+  const skillsAtCap = SKILLS_ORDER.filter((s) => caps[s] && (state.skills[s] || 1) >= caps[s]).length;
+  const totalCapSkills = SKILLS_ORDER.filter((s) => caps[s]).length;
+
+  return `
+    <header class="page-header">
+      <div>
+        <h1 class="page-title">Skills and account sync</h1>
+        <p class="page-desc">Sync from RuneLite WikiSync (levels and quests) and Wise Old Man (Hiscores and boss KC), or edit any skill directly below.</p>
+      </div>
+      <div class="header-actions">
+        <button class="btn btn-sm" data-preset="fresh">Reset fresh iron</button>
+        <button class="btn btn-sm" data-preset="midgame">Load mid-game example</button>
+        <button class="btn btn-sm" id="btn-export-backup">Export JSON</button>
+      </div>
+    </header>
+
+    ${renderNotice()}
+
+    <section class="section">
+      <div class="osrs-window" style="padding:16px 20px;">
+        <form id="sync-form" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+          <input class="input" id="rsn-input" type="text" placeholder="RuneScape username (RSN)" value="${escapeHtml(state.rsn)}" style="flex:1 1 200px;max-width:280px;" />
+          <select class="select" id="mode-select" aria-label="Account mode">
+            <option value="ironman" ${state.mode === 'ironman' ? 'selected' : ''}>Ironman</option>
+            <option value="hardcore" ${state.mode === 'hardcore' ? 'selected' : ''}>Hardcore Ironman</option>
+            <option value="ultimate" ${state.mode === 'ultimate' ? 'selected' : ''}>Ultimate Ironman</option>
+          </select>
+          <button class="btn btn-primary" type="submit" ${accountSyncing ? 'disabled' : ''}>
+            ${ICONS.refresh}
+            <span>${accountSyncing ? 'Syncing account' : 'Sync live stats'}</span>
+          </button>
+          <span class="section-sub" style="margin-left:auto;">${escapeHtml(state.lastSyncLabel)}</span>
+        </form>
+        <div style="font-size:12px;color:var(--text-muted);margin-top:10px;">
+          Tip: Enable the free <strong>WikiSync</strong> plugin in RuneLite and log in once to auto-sync every completed quest in addition to your levels.
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2 class="section-title">Skills grid (vs. live Quest Cape targets)</h2>
+        <span class="section-sub tabular">Combat ${combat} · Total ${total} · ${qp} QP · ${skillsAtCap}/${totalCapSkills} quest caps met</span>
+      </div>
+
+      <div class="osrs-window skills-grid">
+        ${SKILLS_ORDER.map((skill) => {
+          const val = state.skills[skill] || 1;
+          const cap = caps[skill];
+          const met = cap ? val >= cap : false;
+          return `
+            <div class="osrs-slot skill-cell">
+              <div class="skill-cell-name">
+                <span class="dot ${cap ? (met ? 'dot-green' : 'dot-yellow') : 'dot-muted'}"></span>
+                <span>${skill}</span>
+              </div>
+              <div class="skill-cell-lvl">
+                <input
+                  class="skill-input"
+                  type="number"
+                  min="1"
+                  max="99"
+                  value="${val}"
+                  data-skill-input="${skill}"
+                  aria-label="${skill} level"
+                />
+                ${cap ? `<span class="skill-cap tabular ${met ? 'met' : ''}">/${cap}</span>` : ''}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </section>
+  `;
+}
+
+function renderDrawer() {
+  if (!activeDrawer) return '<div class="drawer-backdrop"></div>';
+
+  const { type, id } = activeDrawer;
+  let item = null;
+  let wikiTitle = null;
+  let wikiUrl = null;
+  let bodyHtml = '';
+
+  if (type === 'minigame') {
+    item = MINIGAMES.find((m) => m.id === id);
+    if (!item) return '';
+    const ev = evaluateMilestone(item);
+    wikiTitle = item.wikiTitle;
+    wikiUrl = `https://oldschool.runescape.wiki/w/${item.wikiTitle}`;
+    bodyHtml = `
+      <div class="drawer-section">
+        <div class="drawer-label">Requirements</div>
+        <div class="req-list">
+          ${ev.checks.length ? ev.checks.map((c) => `<span class="req-pill ${c.status} tabular">${escapeHtml(c.label)}</span>`).join('') : '<span class="req-pill met">No hard requirements</span>'}
+        </div>
+      </div>
+
+      <div class="drawer-section">
+        <div class="drawer-label">Why it matters for ironmen</div>
+        <p class="milestone-copy">${escapeHtml(item.whyItMatters)}</p>
+      </div>
+
+      <div class="osrs-parchment">
+        <strong>Practical stop point:</strong> ${escapeHtml(item.practicalStop)}
+      </div>
+
+      <div class="drawer-section">
+        <div class="drawer-label">Max-efficiency alternative</div>
+        <p class="milestone-copy">${escapeHtml(item.sweatyStop)}</p>
+      </div>
+
+      <div class="drawer-section">
+        <div class="drawer-label">Key rewards</div>
+        <ul class="bullet-list">
+          ${item.keyRewards.map((r) => `<li>${escapeHtml(r)}</li>`).join('')}
+        </ul>
+      </div>
+
+      <div class="drawer-section">
+        <div class="drawer-label">Ironman note</div>
+        <p class="milestone-copy">${escapeHtml(item.tip)}</p>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-primary" data-toggle-milestone-done="${item.id}">${ev.done ? 'Mark incomplete' : 'Mark goal done'}</button>
+        <button class="btn" data-toggle-milestone-skip="${item.id}">${ev.skipped ? 'Unskip' : 'Skip for my route'}</button>
+      </div>
+    `;
+  } else if (type === 'boss') {
+    item = BOSSES.find((b) => b.id === id);
+    if (!item) return '';
+    const ev = evaluateMilestone(item);
+    wikiTitle = item.wikiTitle;
+    wikiUrl = `https://oldschool.runescape.wiki/w/${item.wikiTitle}`;
+    bodyHtml = `
+      <div class="drawer-section">
+        <div class="drawer-label">Unlock requirements</div>
+        <div class="req-list">
+          ${ev.checks.length ? ev.checks.map((c) => `<span class="req-pill ${c.status} tabular">${escapeHtml(c.label)}</span>`).join('') : '<span class="req-pill met">No hard requirements</span>'}
+        </div>
+      </div>
+
+      <div class="drawer-section">
+        <div class="drawer-label">Comfortable combat stats vs. yours</div>
+        <div class="req-list">
+          ${ev.combatChecks.map((c) => `<span class="req-pill ${c.status} tabular">${escapeHtml(c.label)} (you: ${c.cur})</span>`).join('')}
+        </div>
+      </div>
+
+      <div class="drawer-section">
+        <div class="drawer-label">Why do this boss</div>
+        <p class="milestone-copy">${escapeHtml(item.whyItMatters)}</p>
+      </div>
+
+      <div class="drawer-section">
+        <div class="drawer-label">Recommended gear setup</div>
+        <ul class="bullet-list">
+          ${item.keyGear.map((g) => `<li>${escapeHtml(g)}</li>`).join('')}
+        </ul>
+      </div>
+
+      <div class="drawer-section">
+        <div class="drawer-label">Target drops</div>
+        <ul class="bullet-list">
+          ${item.targetDrops.map((d) => `<li>${escapeHtml(d)}</li>`).join('')}
+        </ul>
+      </div>
+
+      <div class="osrs-parchment">
+        <strong>When to leave:</strong> ${escapeHtml(item.stopRule)}
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-primary" data-toggle-milestone-done="${item.id}">${ev.done ? 'Mark incomplete' : 'Mark complete'}</button>
+        <button class="btn" data-toggle-milestone-skip="${item.id}">${ev.skipped ? 'Unskip' : 'Skip for my route'}</button>
+      </div>
+    `;
+  } else if (type === 'quest') {
+    item = wikiGuide.steps.find((s) => s.id === id);
+    if (!item) return '';
+    const done = isStepDone(item);
+    wikiTitle = item.canonical;
+    wikiUrl = item.wikiUrl;
+    bodyHtml = `
+      <div class="drawer-section">
+        <div class="drawer-label">Optimal order position</div>
+        <div class="req-list">
+          <span class="meta-chip tabular">Step #${item.order}</span>
+          <span class="meta-chip">Phase ${item.phase}</span>
+          ${item.qp > 0 ? `<span class="meta-chip tabular">+${item.qp} QP</span>` : ''}
+          ${item.location ? `<span class="meta-chip">${escapeHtml(item.location)}</span>` : ''}
+        </div>
+      </div>
+
+      ${(item.levelGains || []).length ? `
+        <div class="drawer-section">
+          <div class="drawer-label">Expected level milestones after quest</div>
+          <div class="req-list">
+            ${item.levelGains.map((g) => `<span class="req-pill met tabular">${g.level} ${escapeHtml(g.skill)}</span>`).join('')}
+          </div>
+        </div>
+      ` : ''}
+
+      ${item.notes ? `
+        <div class="osrs-parchment">
+          <strong>Ironman routing note:</strong> ${escapeHtml(item.notes)}
+        </div>
+      ` : ''}
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-primary" data-toggle-step="${item.id}">${done ? 'Mark incomplete' : 'Mark complete'}</button>
+        <button class="btn" data-skip-step="${item.id}">${state.skippedSteps[item.id] ? 'Unskip' : 'Skip step'}</button>
+      </div>
+    `;
+  }
+
+  const cached = wikiTitle ? wikiSummaryCache.get(wikiTitle) : null;
+  let liveWikiHtml = '';
+  if (cached?.loading) {
+    liveWikiHtml = '<div style="font-size:12px;color:var(--text-muted);">Fetching live summary from OSRS Wiki...</div>';
+  } else if (cached?.data) {
+    const edited = cached.data.lastModified ? new Date(cached.data.lastModified).toLocaleDateString() : null;
+    liveWikiHtml = `
+      <div class="osrs-slot" style="padding:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px;">
+          <span class="drawer-label" style="color:var(--osrs-yellow);">Live OSRS Wiki extract</span>
+          ${edited ? `<span class="tabular" style="font-size:11px;color:var(--text-muted);">Edited ${edited}</span>` : ''}
+        </div>
+        <p class="milestone-copy" style="font-size:12px;">${escapeHtml(cached.data.extract || 'No summary text returned.')}</p>
+      </div>
+    `;
+  } else if (cached?.error) {
+    liveWikiHtml = `<div style="font-size:12px;color:var(--text-muted);">Live Wiki preview unavailable here (${escapeHtml(cached.error)}). Use the Wiki link below for the full page.</div>`;
+  }
+
+  return `
+    <div class="drawer-backdrop open" id="drawer-backdrop">
+      <aside class="osrs-window drawer" role="dialog" aria-label="${escapeHtml(item.name || item.title)}">
+        <div class="drawer-head">
+          <div>
+            <h2 class="drawer-title">${escapeHtml(item.name || item.title)}</h2>
+            <div class="milestone-sub">${type === 'quest' ? 'Optimal ironman quest guide' : escapeHtml(item.category || item.tier)}</div>
+          </div>
+          <button class="btn btn-sm btn-ghost" id="btn-close-drawer" aria-label="Close panel">${ICONS.x}</button>
+        </div>
+
+        ${bodyHtml}
+        ${liveWikiHtml}
+
+        ${wikiUrl ? `
+          <div style="margin-top:auto;padding-top:12px;border-top:1px solid var(--hairline);">
+            <a class="btn" href="${escapeHtml(wikiUrl)}" target="_blank" rel="noopener noreferrer" style="width:100%;">
+              <span>Open full guide on OSRS Wiki</span>
+              ${ICONS.external}
+            </a>
+          </div>
+        ` : ''}
+      </aside>
+    </div>
+  `;
+}
+
+function renderNotice() {
+  if (!wikiStatus.notice) return '';
+  return `
+    <div class="osrs-panel notice ${wikiStatus.notice.type}">
+      <span>${escapeHtml(wikiStatus.notice.text)}</span>
+      <button class="btn btn-sm btn-ghost" id="btn-dismiss-notice" aria-label="Dismiss">${ICONS.x}</button>
+    </div>
+  `;
+}
+
+function render() {
+  const root = document.getElementById('app');
+  let mainHtml = '';
+  if (state.tab === 'next') mainHtml = renderNextUpView();
+  else if (state.tab === 'quests') mainHtml = renderQuestsView();
+  else if (state.tab === 'minigames') mainHtml = renderMinigamesView();
+  else if (state.tab === 'bosses') mainHtml = renderBossesView();
+  else if (state.tab === 'skills') mainHtml = renderSkillsView();
+
+  root.innerHTML = `
+    <div class="app-shell">
+      ${renderSidebar()}
+      <main class="main">${mainHtml}</main>
+    </div>
+    ${renderDrawer()}
+  `;
+
+  bindEvents();
+}
+
+function bindEvents() {
+  document.querySelectorAll('[data-nav]').forEach((el) => {
+    el.addEventListener('click', () => {
+      state.tab = el.getAttribute('data-nav');
+      saveState();
+      render();
+      window.scrollTo({ top: 0 });
+    });
+  });
+
+  document.querySelectorAll('[data-select-phase]').forEach((el) => {
+    el.addEventListener('click', () => {
+      state.questPhase = Number(el.getAttribute('data-select-phase'));
+      if (state.tab !== 'quests') state.tab = 'quests';
+      saveState();
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-toggle-step]').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleStepDone(el.getAttribute('data-toggle-step'));
+    });
+  });
+
+  document.querySelectorAll('[data-skip-step]').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleStepSkip(el.getAttribute('data-skip-step'));
+    });
+  });
+
+  document.querySelectorAll('[data-expand-step]').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const id = el.getAttribute('data-expand-step');
+      if (expandedSteps.has(id)) expandedSteps.delete(id);
+      else expandedSteps.add(id);
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-open-drawer]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const [type, id] = el.getAttribute('data-open-drawer').split(':');
+      openDrawer(type, id);
+    });
+  });
+
+  document.querySelectorAll('[data-toggle-milestone-done]').forEach((el) => {
+    el.addEventListener('click', () => toggleMilestoneDone(el.getAttribute('data-toggle-milestone-done')));
+  });
+
+  document.querySelectorAll('[data-toggle-milestone-skip]').forEach((el) => {
+    el.addEventListener('click', () => toggleMilestoneSkip(el.getAttribute('data-toggle-milestone-skip')));
+  });
+
+  document.querySelectorAll('[data-toggle-upkeep]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const id = el.getAttribute('data-toggle-upkeep');
+      if (state.upkeepDone[id]) delete state.upkeepDone[id];
+      else state.upkeepDone[id] = true;
+      saveState();
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-milestone-filter]').forEach((el) => {
+    el.addEventListener('click', () => {
+      state.milestoneFilter = el.getAttribute('data-milestone-filter');
+      saveState();
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-boss-filter]').forEach((el) => {
+    el.addEventListener('click', () => {
+      state.bossFilter = el.getAttribute('data-boss-filter');
+      saveState();
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-preset]').forEach((el) => {
+    el.addEventListener('click', () => applyPreset(el.getAttribute('data-preset')));
+  });
+
+  document.querySelectorAll('[data-skill-input]').forEach((input) => {
+    input.addEventListener('change', () => {
+      const skill = input.getAttribute('data-skill-input');
+      const v = Math.max(1, Math.min(99, parseInt(input.value, 10) || 1));
+      state.skills[skill] = v;
+      state.lastSyncLabel = 'Manual edit';
+      saveState();
+      render();
+    });
+  });
+
+  const questSearch = document.getElementById('quest-search');
+  if (questSearch) {
+    questSearch.addEventListener('input', (e) => {
+      state.questSearch = e.target.value;
+      const pos = e.target.selectionStart;
+      saveState();
+      render();
+      const again = document.getElementById('quest-search');
+      if (again) {
+        again.focus();
+        again.setSelectionRange(pos, pos);
+      }
+    });
+  }
+
+  document.getElementById('btn-toggle-done-quests')?.addEventListener('click', () => {
+    state.showDoneQuests = !state.showDoneQuests;
+    saveState();
+    render();
+  });
+
+  document.getElementById('btn-reset-upkeep')?.addEventListener('click', () => {
+    state.upkeepDone = {};
+    saveState();
+    render();
+  });
+
+  ['btn-refresh-wiki', 'btn-refresh-wiki-mobile', 'btn-refresh-wiki-main'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('click', () => refreshWikiGuide(false));
+  });
+
+  document.getElementById('btn-dismiss-notice')?.addEventListener('click', () => {
+    wikiStatus.notice = null;
+    render();
+  });
+
+  document.getElementById('btn-close-drawer')?.addEventListener('click', closeDrawer);
+  document.getElementById('drawer-backdrop')?.addEventListener('click', (e) => {
+    if (e.target.id === 'drawer-backdrop') closeDrawer();
+  });
+
+  document.getElementById('btn-export-backup')?.addEventListener('click', exportBackup);
+
+  const syncForm = document.getElementById('sync-form');
+  if (syncForm) {
+    syncForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const rsn = document.getElementById('rsn-input')?.value || '';
+      const mode = document.getElementById('mode-select')?.value || 'ironman';
+      handleAccountSync(rsn, mode);
+    });
+  }
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && activeDrawer) closeDrawer();
+});
+
+// Initial render + background live Wiki check if cache is older than 24h
+render();
+const ageMs = Date.now() - new Date(wikiGuide.fetchedAt || 0).getTime();
+if (!wikiGuide.liveSynced || ageMs > 24 * 60 * 60 * 1000) {
+  refreshWikiGuide(true);
+}

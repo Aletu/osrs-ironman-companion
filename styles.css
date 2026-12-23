@@ -1,0 +1,1071 @@
+/*
+ * Ironman Companion — OSRS Design System (osrs.design) + Unslop discipline
+ * Material: OSRS bank stone, 2px bevel frames, recessed dark-brown slots,
+ * parchment chatbox callouts, and restrained interface gold.
+ */
+
+:root {
+  /* osrs.design exact tokens */
+  --osrs-yellow: #FFCF3F;
+  --osrs-gold: #E6A519;
+  --osrs-brown: #694D23;
+  --osrs-dark-brown: #382D1A;
+  --osrs-black: #0F0F0F;
+  --osrs-background: #2E2C29;
+  --osrs-border: #474745;
+  --osrs-panel: #46433A;
+  --osrs-stone: #3E3530;
+  --osrs-stone-highlight: #6B5840;
+  --osrs-stone-shadow: #1C1612;
+  --osrs-chat-stone: #C4B48C;
+  --osrs-chat-ink: #1E1710;
+
+  /* 3 quiet text roles on stone */
+  --text-primary: #F2ECE1;
+  --text-secondary: #C5BCB0;
+  --text-muted: #988F82;
+
+  /* Toned semantic status colors inside the OSRS palette */
+  --status-green: #69D169;
+  --status-yellow: #FFCF3F;
+  --status-red: #E06363;
+  --status-blue: #6BB8E8;
+
+  /* Quiet hairline borders */
+  --hairline: rgba(242, 236, 225, 0.09);
+  --hairline-strong: rgba(242, 236, 225, 0.16);
+
+  /* Typography */
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--osrs-background);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+button, input, select {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+a {
+  color: var(--osrs-yellow);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+.tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Signature OSRS Beveled Surfaces ────────────────────────────────────────── */
+
+.osrs-window {
+  background-color: var(--osrs-stone);
+  border-top: 2px solid var(--osrs-stone-highlight);
+  border-left: 2px solid var(--osrs-stone-highlight);
+  border-right: 2px solid var(--osrs-stone-shadow);
+  border-bottom: 2px solid var(--osrs-stone-shadow);
+  outline: 1px solid var(--osrs-black);
+  border-radius: 2px;
+}
+
+.osrs-panel {
+  background-color: var(--osrs-panel);
+  border-top: 1px solid var(--osrs-stone-highlight);
+  border-left: 1px solid var(--osrs-stone-highlight);
+  border-right: 1px solid var(--osrs-stone-shadow);
+  border-bottom: 1px solid var(--osrs-stone-shadow);
+  border-radius: 2px;
+}
+
+.osrs-slot {
+  background-color: var(--osrs-dark-brown);
+  border-top: 2px solid var(--osrs-stone-shadow);
+  border-left: 2px solid var(--osrs-stone-shadow);
+  border-right: 1px solid var(--osrs-stone-highlight);
+  border-bottom: 1px solid var(--osrs-stone-highlight);
+  border-radius: 2px;
+}
+
+.osrs-parchment {
+  background-color: var(--osrs-chat-stone);
+  color: var(--osrs-chat-ink);
+  border-top: 2px solid #DDD0AE;
+  border-left: 2px solid #DDD0AE;
+  border-right: 2px solid #7C6E4F;
+  border-bottom: 2px solid #7C6E4F;
+  outline: 1px solid var(--osrs-black);
+  border-radius: 2px;
+  padding: 12px 16px;
+}
+
+.osrs-parchment strong {
+  color: #140F0A;
+  font-weight: 600;
+}
+
+/* ── Buttons & Inputs ───────────────────────────────────────────────────────── */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  background-color: var(--osrs-panel);
+  color: var(--text-primary);
+  border-top: 2px solid var(--osrs-stone-highlight);
+  border-left: 2px solid var(--osrs-stone-highlight);
+  border-right: 2px solid var(--osrs-stone-shadow);
+  border-bottom: 2px solid var(--osrs-stone-shadow);
+  outline: 1px solid var(--osrs-black);
+  border-radius: 2px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.btn:hover:not(:disabled) {
+  background-color: #524E43;
+}
+
+.btn:active:not(:disabled) {
+  border-top-color: var(--osrs-stone-shadow);
+  border-left-color: var(--osrs-stone-shadow);
+  border-right-color: var(--osrs-stone-highlight);
+  border-bottom-color: var(--osrs-stone-highlight);
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background-color: var(--osrs-yellow);
+  color: #1A140A;
+  border-top-color: #FFE48A;
+  border-left-color: #FFE48A;
+  border-right-color: #9A6D0E;
+  border-bottom-color: #9A6D0E;
+  font-weight: 600;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: #FFD863;
+}
+
+.btn-ghost {
+  background-color: transparent;
+  border: 1px solid var(--hairline-strong);
+  outline: none;
+  color: var(--text-secondary);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background-color: rgba(242, 236, 225, 0.06);
+  color: var(--text-primary);
+}
+
+.btn-sm {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.input, .select {
+  height: 32px;
+  padding: 0 10px;
+  background-color: var(--osrs-dark-brown);
+  color: var(--text-primary);
+  border-top: 2px solid var(--osrs-stone-shadow);
+  border-left: 2px solid var(--osrs-stone-shadow);
+  border-right: 1px solid var(--osrs-stone-highlight);
+  border-bottom: 1px solid var(--osrs-stone-highlight);
+  border-radius: 2px;
+  font-size: 13px;
+}
+
+.input::placeholder {
+  color: var(--text-muted);
+}
+
+.input:focus, .select:focus {
+  outline: 1px solid var(--osrs-yellow);
+  outline-offset: 1px;
+}
+
+/* ── App Shell Layout (4px grid) ────────────────────────────────────────────── */
+
+.app-shell {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.sidebar {
+  background-color: #262320;
+  border-right: 2px solid var(--osrs-stone-shadow);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 4px 12px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.brand-mark {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--osrs-stone);
+  border-top: 2px solid var(--osrs-stone-highlight);
+  border-left: 2px solid var(--osrs-stone-highlight);
+  border-right: 2px solid var(--osrs-stone-shadow);
+  border-bottom: 2px solid var(--osrs-stone-shadow);
+  outline: 1px solid var(--osrs-black);
+  color: var(--osrs-yellow);
+}
+
+.brand-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.2;
+}
+
+.brand-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nav-section-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  padding: 0 8px 4px;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 2px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.nav-item:hover {
+  background-color: rgba(242, 236, 225, 0.05);
+  color: var(--text-primary);
+}
+
+.nav-item.active {
+  background-color: var(--osrs-stone);
+  color: var(--osrs-yellow);
+  border-top: 1px solid var(--osrs-stone-highlight);
+  border-left: 1px solid var(--osrs-stone-highlight);
+  border-right: 1px solid var(--osrs-stone-shadow);
+  border-bottom: 1px solid var(--osrs-stone-shadow);
+}
+
+.nav-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nav-count {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.nav-item.active .nav-count {
+  color: var(--text-secondary);
+}
+
+/* Sidebar account summary card */
+.account-box {
+  margin-top: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.account-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.account-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-mode {
+  font-size: 12px;
+  color: var(--osrs-yellow);
+  flex-shrink: 0;
+}
+
+.stat-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.stat-mini {
+  padding: 6px 8px;
+  text-align: center;
+}
+
+.stat-mini-val {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  display: block;
+}
+
+.stat-mini-lbl {
+  font-size: 11px;
+  color: var(--text-muted);
+  display: block;
+}
+
+.wiki-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+  border-top: 1px solid var(--hairline);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wiki-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* ── Main Content Column ────────────────────────────────────────────────────── */
+
+.main {
+  min-width: 0;
+  padding: 24px 32px 48px;
+  max-width: 1160px;
+  width: 100%;
+}
+
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--hairline);
+  margin-bottom: 24px;
+}
+
+.page-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.page-desc {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ── Status Dots & Tags ─────────────────────────────────────────────────────── */
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.dot-green { background-color: var(--status-green); }
+.dot-yellow { background-color: var(--status-yellow); }
+.dot-red { background-color: var(--status-red); }
+.dot-blue { background-color: var(--status-blue); }
+.dot-muted { background-color: var(--text-muted); }
+
+.status-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.status-label.ready, .status-label.done { color: var(--status-green); }
+.status-label.close { color: var(--status-yellow); }
+.status-label.locked { color: var(--status-red); }
+
+.meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  background-color: var(--osrs-dark-brown);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 2px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+/* ── Progress Bar (OSRS bevel bar) ──────────────────────────────────────────── */
+
+.progress-track {
+  height: 8px;
+  background-color: var(--osrs-dark-brown);
+  border-top: 1px solid var(--osrs-stone-shadow);
+  border-left: 1px solid var(--osrs-stone-shadow);
+  border-right: 1px solid var(--osrs-stone-highlight);
+  border-bottom: 1px solid var(--osrs-stone-highlight);
+  border-radius: 1px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background-color: var(--osrs-gold);
+  transition: width 180ms ease;
+}
+
+.progress-fill.green {
+  background-color: var(--status-green);
+}
+
+/* ── Grids & Section Blocks ─────────────────────────────────────────────────── */
+
+.section {
+  margin-bottom: 28px;
+}
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.section-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.section-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+/* ── Phase Progress Strip ───────────────────────────────────────────────────── */
+
+.phase-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+.phase-card {
+  padding: 12px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: background-color 120ms ease;
+}
+
+.phase-card:hover {
+  background-color: #4A433B;
+}
+
+.phase-card.active {
+  background-color: var(--osrs-panel);
+  outline: 1px solid var(--osrs-yellow);
+}
+
+.phase-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.phase-card.active .phase-card-top {
+  color: var(--osrs-yellow);
+}
+
+.phase-card-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+
+/* ── Quest & Step Rows ──────────────────────────────────────────────────────── */
+
+.list-window {
+  overflow: hidden;
+}
+
+.step-row {
+  display: grid;
+  grid-template-columns: 28px 44px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--hairline);
+  transition: background-color 100ms ease;
+}
+
+.step-row:last-child {
+  border-bottom: none;
+}
+
+.step-row:hover {
+  background-color: rgba(242, 236, 225, 0.03);
+}
+
+.step-row.is-done {
+  opacity: 0.62;
+}
+
+.step-row.is-train {
+  background-color: rgba(28, 22, 18, 0.35);
+}
+
+.osrs-check {
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--osrs-dark-brown);
+  border-top: 2px solid var(--osrs-stone-shadow);
+  border-left: 2px solid var(--osrs-stone-shadow);
+  border-right: 1px solid var(--osrs-stone-highlight);
+  border-bottom: 1px solid var(--osrs-stone-highlight);
+  border-radius: 2px;
+  cursor: pointer;
+  color: transparent;
+  padding: 0;
+}
+
+.osrs-check.checked {
+  color: var(--status-green);
+}
+
+.osrs-check.skipped {
+  color: var(--text-muted);
+}
+
+.step-num {
+  font-size: 12px;
+  color: var(--text-muted);
+  padding-top: 2px;
+  text-align: right;
+}
+
+.step-body {
+  min-width: 0;
+}
+
+.step-title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.step-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.step-row.is-done .step-title {
+  text-decoration: line-through;
+  color: var(--text-secondary);
+}
+
+.step-subline {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.step-notes-preview {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.step-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ── Minigame & Boss Readiness Cards ────────────────────────────────────────── */
+
+.milestone-card {
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.milestone-card:hover {
+  background-color: #473E38;
+}
+
+.milestone-card.is-done {
+  opacity: 0.68;
+}
+
+.milestone-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.milestone-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.milestone-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.milestone-copy {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.req-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.req-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  font-size: 12px;
+  background-color: var(--osrs-dark-brown);
+  border: 1px solid var(--hairline);
+  border-radius: 2px;
+  color: var(--text-secondary);
+}
+
+.req-pill.met {
+  color: var(--status-green);
+  border-color: rgba(105, 209, 105, 0.25);
+}
+
+.req-pill.close {
+  color: var(--status-yellow);
+  border-color: rgba(255, 207, 63, 0.3);
+}
+
+.req-pill.missing {
+  color: var(--status-red);
+  border-color: rgba(224, 99, 99, 0.28);
+}
+
+.milestone-foot {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.milestone-foot-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── OSRS 3-Column Skills Grid ──────────────────────────────────────────────── */
+
+.skills-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 12px;
+}
+
+.skill-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  cursor: pointer;
+  transition: background-color 100ms ease;
+}
+
+.skill-cell:hover {
+  background-color: #463822;
+}
+
+.skill-cell-name {
+  font-size: 13px;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.skill-cell-lvl {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.skill-input {
+  width: 44px;
+  height: 24px;
+  text-align: right;
+  padding: 0 6px;
+  background-color: #261E12;
+  color: var(--osrs-yellow);
+  border: 1px solid var(--osrs-stone-highlight);
+  border-radius: 2px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.skill-cap {
+  font-size: 11px;
+  color: var(--text-muted);
+  min-width: 26px;
+  display: inline-block;
+}
+
+.skill-cap.met {
+  color: var(--status-green);
+}
+
+/* ── Filter Bar ─────────────────────────────────────────────────────────────── */
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.filter-bar .input {
+  min-width: 200px;
+  flex: 1 1 200px;
+  max-width: 340px;
+}
+
+/* ── Upkeep Rows ────────────────────────────────────────────────────────────── */
+
+.upkeep-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.upkeep-row:last-child {
+  border-bottom: none;
+}
+
+/* ── Detail Drawer ──────────────────────────────────────────────────────────── */
+
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(15, 15, 15, 0.65);
+  z-index: 40;
+  display: none;
+  justify-content: flex-end;
+}
+
+.drawer-backdrop.open {
+  display: flex;
+}
+
+.drawer {
+  width: 100%;
+  max-width: 480px;
+  height: 100vh;
+  overflow-y: auto;
+  padding: 0 24px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  border-radius: 0;
+  border-right: none;
+  border-top: none;
+  border-bottom: none;
+}
+
+.drawer-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background-color: var(--osrs-stone);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px 0 16px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.drawer-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--osrs-yellow);
+}
+
+.drawer-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.drawer-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.bullet-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+/* ── Toast / Status Notice ──────────────────────────────────────────────────── */
+
+.notice {
+  padding: 10px 14px;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.notice.info { border-left: 3px solid var(--osrs-yellow); }
+.notice.ok { border-left: 3px solid var(--status-green); }
+.notice.err { border-left: 3px solid var(--status-red); }
+
+/* ── Mobile Navigation Bar ──────────────────────────────────────────────────── */
+
+.mobile-bar {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .app-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    display: none;
+  }
+
+  .mobile-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    background-color: #262320;
+    border-bottom: 2px solid var(--osrs-stone-shadow);
+    padding: 12px 16px;
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+
+  .mobile-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .mobile-tabs {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    white-space: nowrap;
+    padding-bottom: 2px;
+  }
+
+  .mobile-tabs .nav-item {
+    width: auto;
+    height: 32px;
+    padding: 0 10px;
+    flex-shrink: 0;
+  }
+
+  .main {
+    padding: 16px 16px 40px;
+  }
+
+  .phase-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .grid-2, .grid-3 {
+    grid-template-columns: 1fr;
+  }
+
+  .skills-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .step-row {
+    grid-template-columns: 24px 32px minmax(0, 1fr);
+  }
+
+  .step-actions {
+    grid-column: 3;
+    margin-top: 8px;
+  }
+}

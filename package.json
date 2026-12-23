@@ -1,0 +1,14 @@
+{
+  "name": "osrs-ironman-companion",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Old School RuneScape Ironman progression companion synced live with the OSRS Wiki Optimal Ironman Quest Guide, RuneLite WikiSync, and Wise Old Man.",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
