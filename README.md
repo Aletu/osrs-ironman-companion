@@ -8,7 +8,7 @@ Instead of forcing a single hyper-efficient spreadsheet or a flat wall of 170+ q
 
 - **Live OSRS Wiki sync**: Fetches and parses `Optimal_quest_guide/Ironman` directly from the OSRS Wiki MediaWiki API (`origin=*`), including quest order, skill-training breakpoints, Quest Cape skill caps, and Ironman routing notes.
 - **On-demand Wiki extracts**: Clicking any quest, minigame, or boss opens a detail drawer that fetches the latest live OSRS Wiki summary and last-edited date.
-- **Live account sync**: Pulls skill levels and completed quests from **RuneLite WikiSync** (`sync.runescape.wiki`), skill levels and boss KCs from **Wise Old Man**, and falls back to official Jagex Ironman Hiscores via the local proxy.
+- **Live account sync**: Pulls skill levels, completed/in-progress quests, and achievement diaries from the public **RuneProfile API** (`api.runeprofile.com`), skill levels and boss KCs from **Wise Old Man**, and falls back to official Jagex Ironman Hiscores via the local proxy.
 - **Readiness engine**: Computes what quests, minigames, and bosses are ready now, within reach, or blocked based on your current stats and completed quests.
 - **Local-first**: Saves progress in `localStorage` with one-click JSON backup export.
 
@@ -31,7 +31,7 @@ Then open `http://localhost:4173`.
 └── src/
     ├── app.js                  # Views, OSRS combat formula, readiness engine, state
     ├── services/
-    │   └── osrsApi.js          # Live OSRS Wiki, WikiSync, Wise Old Man & Hiscores fetchers
+    │   └── osrsApi.js          # Live OSRS Wiki, RuneProfile, Wise Old Man & Hiscores fetchers
     └── data/
         ├── progression.js      # Phases 1-5, minigames, bosses, and upkeep loops
         └── fallback-wiki.js    # Offline snapshot parsed from OSRS Wiki rev. 15438830

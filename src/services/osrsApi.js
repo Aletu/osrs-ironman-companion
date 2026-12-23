@@ -1,9 +1,10 @@
-// Live fetchers for OSRS Wiki (MediaWiki API), RuneLite WikiSync,
+// Live fetchers for OSRS Wiki (MediaWiki API), RuneProfile Public API,
 // Wise Old Man, and optional local Jagex Hiscores proxy.
-// All browser endpoints use CORS-enabled public APIs with clean fallback.
+// Note: OSRS Wiki's WikiSync API prohibits third-party use, so quest/diary
+// auto-sync uses the sanctioned public RuneProfile API instead.
 
 const WIKI_API = 'https://oldschool.runescape.wiki/api.php';
-const WIKISYNC_API = 'https://sync.runescape.wiki/runelite/player';
+const RUNEPROFILE_API = 'https://api.runeprofile.com/v1/accounts';
 const WOM_API = 'https://api.wiseoldman.net/v2/players';
 
 /**
@@ -158,8 +159,8 @@ export async function fetchWikiSummary(wikiTitle) {
 }
 
 /**
- * Syncs a player's skills, quests, and boss KCs from:
- * 1) RuneLite WikiSync (levels + quests + diaries)
+ * Syncs a player's skills, quests, achievement diaries, and boss KCs from:
+ * 1) RuneProfile Public API (levels + quests + achievement diaries)
  * 2) Wise Old Man (Hiscores levels + boss KCs + account type)
  * 3) Optional local /api/hiscores proxy when running via server.mjs
  */
@@ -172,31 +173,58 @@ export async function syncPlayerAccount(rsn, mode = 'ironman') {
     sources: [],
     accountType: mode,
     levels: {},
+    questsSynced: false,
     quests: {}, // { questName: 0 | 1 | 2 }
+    diaries: {}, // { areaName: { Easy: bool, Medium: bool, Hard: bool, Elite: bool } }
     bossKc: {},
     syncedAt: new Date().toISOString(),
     notes: [],
   };
 
-  // 1. Try RuneLite WikiSync
+  // 1. Try RuneProfile Public API (sanctioned third-party API for quests, diaries, skills)
   try {
-    const wsRes = await fetch(`${WIKISYNC_API}/${encodeURIComponent(trimmed)}/STANDARD`, { mode: 'cors' });
-    if (wsRes.ok) {
-      const ws = await wsRes.json();
-      if (ws?.levels) {
-        for (const [skill, lvl] of Object.entries(ws.levels)) {
-          if (typeof lvl === 'number' && lvl > 0) result.levels[skill] = lvl;
+    const rpRes = await fetch(`${RUNEPROFILE_API}/${encodeURIComponent(trimmed)}/full`, { mode: 'cors' });
+    if (rpRes.ok) {
+      const rp = await rpRes.json();
+      if (rp?.accountType?.key) {
+        const key = rp.accountType.key;
+        if (key.includes('hardcore')) result.accountType = 'hardcore';
+        else if (key.includes('ultimate')) result.accountType = 'ultimate';
+        else if (key.includes('ironman')) result.accountType = 'ironman';
+      }
+      if (Array.isArray(rp?.skills)) {
+        for (const s of rp.skills) {
+          if (s?.name && typeof s.level === 'number' && s.level > 0) {
+            const mapped = s.name === 'Runecrafting' ? 'Runecraft' : s.name;
+            result.levels[mapped] = s.level;
+          }
         }
       }
-      if (ws?.quests) {
-        result.quests = ws.quests;
+      if (Array.isArray(rp?.quests)) {
+        result.questsSynced = true;
+        for (const q of rp.quests) {
+          if (!q?.name) continue;
+          const st = q.state === 'finished' ? 2 : q.state === 'in_progress' ? 1 : 0;
+          result.quests[q.name] = st;
+        }
       }
-      result.sources.push('RuneLite WikiSync');
-    } else if (wsRes.status === 404) {
-      result.notes.push('No WikiSync profile found (install the WikiSync RuneLite plugin to auto-sync quests)');
+      if (Array.isArray(rp?.achievementDiaries)) {
+        for (const area of rp.achievementDiaries) {
+          if (!area?.area || !Array.isArray(area.tiers)) continue;
+          result.diaries[area.area] = {};
+          for (const t of area.tiers) {
+            if (t?.tier) {
+              result.diaries[area.area][t.tier] = t.total > 0 && t.completed >= t.total;
+            }
+          }
+        }
+      }
+      result.sources.push('RuneProfile');
+    } else if (rpRes.status === 404) {
+      result.notes.push('No RuneProfile found for this RSN — install the free RuneProfile plugin in RuneLite and log in once to auto-sync quests and diaries');
     }
   } catch {
-    result.notes.push('WikiSync unavailable from this environment');
+    result.notes.push('RuneProfile unreachable from this environment');
   }
 
   // 2. Try Wise Old Man (CORS-enabled Hiscores + Boss KCs)
@@ -204,7 +232,11 @@ export async function syncPlayerAccount(rsn, mode = 'ironman') {
     const womRes = await fetch(`${WOM_API}/${encodeURIComponent(trimmed)}`, { mode: 'cors' });
     if (womRes.ok) {
       const wom = await womRes.json();
-      if (wom?.type) result.accountType = wom.type;
+      if (wom?.type && !result.sources.includes('RuneProfile')) {
+        if (wom.type === 'hardcore') result.accountType = 'hardcore';
+        else if (wom.type === 'ultimate') result.accountType = 'ultimate';
+        else if (wom.type === 'ironman') result.accountType = 'ironman';
+      }
       const skills = wom?.latestSnapshot?.data?.skills || {};
       for (const [key, obj] of Object.entries(skills)) {
         if (key === 'overall') continue;
@@ -255,7 +287,7 @@ export async function syncPlayerAccount(rsn, mode = 'ironman') {
   }
 
   if (result.sources.length === 0) {
-    throw new Error('Could not reach WikiSync or Wise Old Man for this RSN (fresh accounts may not appear on Hiscores yet—edit skills manually below)');
+    throw new Error('Could not reach RuneProfile or Wise Old Man for this RSN (fresh accounts may not appear on Hiscores yet—edit skills manually below)');
   }
 
   return result;

@@ -59,9 +59,11 @@ function loadState() {
     mode: 'ironman',
     lastSyncLabel: 'Manual levels',
     skills: { ...FRESH_ACCOUNT_SKILLS },
-    completedQuests: {}, // normalized quest name -> true
-    completedSteps: {},  // stepId -> true (for non-quest / partial / diary steps)
-    skippedSteps: {},    // stepId -> true
+    completedQuests: {},  // normalized quest name -> true
+    inProgressQuests: {}, // normalized quest name -> true
+    completedDiaries: {}, // e.g. "easy ardougne" -> true
+    completedSteps: {},   // stepId -> true (for non-quest / partial / diary steps)
+    skippedSteps: {},     // stepId -> true
     completedMilestones: {},
     skippedMilestones: {},
     upkeepDone: {},
@@ -140,7 +142,37 @@ function calcTotalLevel(skills) {
 }
 
 function isQuestDone(canonicalName) {
-  return Boolean(state.completedQuests[normQuest(canonicalName)]);
+  const key = normQuest(canonicalName);
+  if (state.completedQuests[key]) return true;
+  if (key.startsWith('recipe for disaster/') && state.completedQuests['recipe for disaster']) {
+    return true;
+  }
+  return false;
+}
+
+function isQuestInProgress(canonicalName) {
+  const key = normQuest(canonicalName);
+  return Boolean(state.inProgressQuests?.[key]) && !isQuestDone(canonicalName);
+}
+
+function isDiaryStepDone(title) {
+  const tl = String(title || '').toLowerCase();
+  const diaries = state.completedDiaries || {};
+  if (tl.includes('all easy') && tl.includes('diar')) {
+    const easyDone = Object.entries(diaries).filter(([k, v]) => v && k.startsWith('easy ')).length;
+    return easyDone >= 12;
+  }
+  const m = tl.match(/\b(easy|medium|hard|elite)\s+([a-z&\s]+?)\s+diary\b/);
+  if (!m) return false;
+  const tier = m[1];
+  const area = m[2].trim();
+  for (const [k, v] of Object.entries(diaries)) {
+    if (!v) continue;
+    if (k === `${tier} ${area}` || (k.startsWith(`${tier} `) && (k.includes(area) || area.includes(k.slice(tier.length + 1))))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function isStepDone(step) {
@@ -151,7 +183,13 @@ function isStepDone(step) {
     }
     return false;
   }
+  if (step.kind === 'diary') {
+    return isDiaryStepDone(step.title) || Boolean(state.completedSteps[step.id]);
+  }
   if (step.kind === 'quest' || step.kind === 'miniquest') {
+    return isQuestDone(step.canonical) || Boolean(state.completedSteps[step.id]);
+  }
+  if (step.kind === 'partial') {
     return isQuestDone(step.canonical) || Boolean(state.completedSteps[step.id]);
   }
   return Boolean(state.completedSteps[step.id]);
@@ -292,6 +330,7 @@ async function handleAccountSync(rsnInput, modeInput) {
     setNotice('err', 'Enter an Old School RuneScape username to sync');
     return;
   }
+  const switchingAccount = state.rsn && state.rsn.trim().toLowerCase() !== rsn.toLowerCase();
   accountSyncing = true;
   state.rsn = rsn;
   if (modeInput) state.mode = modeInput;
@@ -300,34 +339,89 @@ async function handleAccountSync(rsnInput, modeInput) {
 
   try {
     const res = await syncPlayerAccount(rsn, state.mode);
-    // Merge levels
+    if (res.accountType) state.mode = res.accountType;
+
+    // Reset skills to base 1 (10 HP) before applying synced levels so switching from a preset doesn't leave stale levels
+    state.skills = { ...FRESH_ACCOUNT_SKILLS };
     for (const [skill, lvl] of Object.entries(res.levels)) {
       if (SKILLS_ORDER.includes(skill)) {
         state.skills[skill] = lvl;
       }
     }
-    // Merge WikiSync completed quests (status === 2 means completed)
+
+    if (switchingAccount) {
+      state.completedQuests = {};
+      state.inProgressQuests = {};
+      state.completedDiaries = {};
+      state.completedSteps = {};
+      state.skippedSteps = {};
+      state.bossKc = {};
+    }
+
+    // Apply RuneProfile quests & achievement diaries if synced
     let questsImported = 0;
-    for (const [qName, qStatus] of Object.entries(res.quests)) {
-      if (qStatus === 2) {
-        state.completedQuests[normQuest(qName)] = true;
-        questsImported++;
+    let diariesImported = 0;
+    if (res.questsSynced) {
+      state.completedQuests = {};
+      state.inProgressQuests = {};
+      for (const [qName, qStatus] of Object.entries(res.quests)) {
+        const key = normQuest(qName);
+        if (qStatus === 2) {
+          state.completedQuests[key] = true;
+          questsImported++;
+        } else if (qStatus === 1) {
+          state.inProgressQuests[key] = true;
+        }
+      }
+      state.completedDiaries = {};
+      for (const [area, tiers] of Object.entries(res.diaries || {})) {
+        for (const [tier, isDone] of Object.entries(tiers || {})) {
+          if (isDone) {
+            state.completedDiaries[`${tier.toLowerCase()} ${area.toLowerCase()}`] = true;
+            diariesImported++;
+          }
+        }
       }
     }
+
     if (Object.keys(res.bossKc).length > 0) {
       state.bossKc = { ...state.bossKc, ...res.bossKc };
     }
     state.lastSyncLabel = `Synced via ${res.sources.join(' + ')}`;
     saveState();
-    const extra = questsImported > 0 ? `, ${questsImported} quests marked complete` : '';
-    const noteText = res.notes.length ? ` (${res.notes[0]})` : '';
-    setNotice('ok', `Synced ${res.rsn} from ${res.sources.join(' and ')}${extra}${noteText}`);
+
+    const parts = [];
+    if (questsImported > 0) parts.push(`${questsImported} quests`);
+    if (diariesImported > 0) parts.push(`${diariesImported} diary tiers`);
+    const extra = parts.length ? ` (${parts.join(', ')} synced)` : '';
+    const noteText = !res.questsSynced && res.notes.length ? ` — ${res.notes[0]}` : '';
+    setNotice(res.questsSynced ? 'ok' : 'info', `Synced ${res.rsn} from ${res.sources.join(' and ')}${extra}${noteText}`);
   } catch (err) {
     setNotice('err', err.message || 'Account sync failed');
   } finally {
     accountSyncing = false;
     render();
   }
+}
+
+function markStepsUpTo(maxOrder) {
+  let count = 0;
+  for (const step of wikiGuide.steps) {
+    if (step.order > maxOrder) break;
+    if (step.kind === 'quest' || step.kind === 'miniquest') {
+      state.completedQuests[normQuest(step.canonical)] = true;
+      state.completedSteps[step.id] = true;
+      delete state.skippedSteps[step.id];
+      count++;
+    } else if (step.kind !== 'train') {
+      state.completedSteps[step.id] = true;
+      delete state.skippedSteps[step.id];
+      count++;
+    }
+  }
+  saveState();
+  setNotice('ok', `Marked ${count} quest and unlock steps up to #${maxOrder} complete`);
+  closeDrawer();
 }
 
 async function openDrawer(type, id) {
@@ -623,6 +717,7 @@ function renderStepRow(step, compact = false) {
     `;
   }
 
+  const inProgress = !done && step.canonical && isQuestInProgress(step.canonical);
   const gainsHtml = (step.levelGains || [])
     .map((g) => `<span class="meta-chip tabular">${g.level} ${escapeHtml(g.skill)}</span>`)
     .join('');
@@ -635,8 +730,9 @@ function renderStepRow(step, compact = false) {
       <div class="step-num tabular">#${step.order}</div>
       <div class="step-body">
         <div class="step-title-line">
-          <span class="dot ${done ? 'dot-green' : step.kind === 'diary' ? 'dot-blue' : 'dot-yellow'}"></span>
+          <span class="dot ${done ? 'dot-green' : inProgress ? 'dot-yellow' : step.kind === 'diary' ? 'dot-blue' : 'dot-red'}"></span>
           <span class="step-title" data-open-drawer="quest:${step.id}">${escapeHtml(step.title)}</span>
+          ${inProgress ? '<span class="meta-chip" style="color:var(--osrs-yellow);">In progress</span>' : ''}
           ${step.qp > 0 ? `<span class="meta-chip tabular">+${step.qp} QP</span>` : ''}
           ${gainsHtml}
         </div>
@@ -979,7 +1075,7 @@ function renderSkillsView() {
     <header class="page-header">
       <div>
         <h1 class="page-title">Skills and account sync</h1>
-        <p class="page-desc">Sync from RuneLite WikiSync (levels and quests) and Wise Old Man (Hiscores and boss KC), or edit any skill directly below.</p>
+        <p class="page-desc">Sync quests, diaries, and skills from RuneProfile, plus Hiscores levels and boss KC from Wise Old Man, or edit any skill directly below.</p>
       </div>
       <div class="header-actions">
         <button class="btn btn-sm" data-preset="fresh">Reset fresh iron</button>
@@ -991,9 +1087,9 @@ function renderSkillsView() {
     ${renderNotice()}
 
     <section class="section">
-      <div class="osrs-window" style="padding:16px 20px;">
+      <div class="osrs-window" style="padding:16px;">
         <form id="sync-form" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
-          <input class="input" id="rsn-input" type="text" placeholder="RuneScape username (RSN)" value="${escapeHtml(state.rsn)}" style="flex:1 1 200px;max-width:280px;" />
+          <input class="input" id="rsn-input" type="text" placeholder="RuneScape username (RSN)" value="${escapeHtml(state.rsn)}" style="flex:1 1 180px;min-width:0;max-width:100%;" />
           <select class="select" id="mode-select" aria-label="Account mode">
             <option value="ironman" ${state.mode === 'ironman' ? 'selected' : ''}>Ironman</option>
             <option value="hardcore" ${state.mode === 'hardcore' ? 'selected' : ''}>Hardcore Ironman</option>
@@ -1005,8 +1101,8 @@ function renderSkillsView() {
           </button>
           <span class="section-sub" style="margin-left:auto;">${escapeHtml(state.lastSyncLabel)}</span>
         </form>
-        <div style="font-size:12px;color:var(--text-muted);margin-top:10px;">
-          Tip: Enable the free <strong>WikiSync</strong> plugin in RuneLite and log in once to auto-sync every completed quest in addition to your levels.
+        <div style="font-size:12px;color:var(--text-muted);margin-top:10px;line-height:1.5;">
+          <strong>Auto-syncing quests:</strong> OSRS Wiki's WikiSync restricts third-party websites (HTTP 403). To auto-sync completed quests and achievement diaries here, install the free <a href="https://runeprofile.com/" target="_blank" rel="noopener noreferrer">RuneProfile</a> plugin from the RuneLite Plugin Hub and log in once — or click any quest in <em>Quest path</em> to mark all steps up to it complete in one click.
         </div>
       </div>
     </section>
@@ -1186,6 +1282,7 @@ function renderDrawer() {
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn btn-primary" data-toggle-step="${item.id}">${done ? 'Mark incomplete' : 'Mark complete'}</button>
         <button class="btn" data-skip-step="${item.id}">${state.skippedSteps[item.id] ? 'Unskip' : 'Skip step'}</button>
+        ${item.order > 1 ? `<button class="btn btn-ghost" data-mark-up-to="${item.order}">Mark all up to #${item.order} complete</button>` : ''}
       </div>
     `;
   }
@@ -1263,6 +1360,7 @@ function render() {
     ${renderDrawer()}
   `;
 
+
   bindEvents();
 }
 
@@ -1296,6 +1394,12 @@ function bindEvents() {
     el.addEventListener('click', (e) => {
       e.stopPropagation();
       toggleStepSkip(el.getAttribute('data-skip-step'));
+    });
+  });
+
+  document.querySelectorAll('[data-mark-up-to]').forEach((el) => {
+    el.addEventListener('click', () => {
+      markStepsUpTo(Number(el.getAttribute('data-mark-up-to')));
     });
   });
 
