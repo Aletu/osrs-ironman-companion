@@ -221,14 +221,14 @@ function isStepDone(step) {
     return isDiaryStepDone(step.title);
   }
   if (step.kind === 'partial') {
-    // Partial quest steps (e.g. Pirate's Treasure, Enter the Abyss, Fairytale II) count as done
-    // once the quest is either in progress or finished.
-    return isQuestDone(step.canonical) || isQuestInProgress(step.canonical);
+    // Keep partial quest steps visible as In progress until either manually checked off
+    // or the full quest is finished in RuneProfile.
+    return isQuestDone(step.canonical);
   }
   if (step.kind === 'unlock') {
     // Hybrid unlock row: "Unlock: Barbarian Assault teleport Partially complete: Alfred Grimhand's Barcrawl"
     if (step.title.toLowerCase().includes("alfred grimhand's barcrawl")) {
-      return isQuestDone("Alfred Grimhand's Barcrawl") || isQuestInProgress("Alfred Grimhand's Barcrawl");
+      return isQuestDone("Alfred Grimhand's Barcrawl");
     }
     return false;
   }
@@ -1343,6 +1343,12 @@ function renderDrawer() {
           <div class="req-list">
             ${item.levelGains.map((g) => `<span class="req-pill met tabular">${g.level} ${escapeHtml(g.skill)}</span>`).join('')}
           </div>
+        </div>
+      ` : ''}
+
+      ${!done && item.kind === 'partial' && isQuestInProgress(item.canonical) ? `
+        <div style="font-size:12px;color:var(--osrs-yellow);line-height:1.5;">
+          This quest is currently in progress in RuneProfile. Check this partial step off manually once you finish the notes below, or it will auto-complete when the full quest is finished.
         </div>
       ` : ''}
 

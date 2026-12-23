@@ -11,7 +11,7 @@ Instead of forcing a single hyper-efficient spreadsheet or a flat wall of 170+ q
 - **Live account sync (RuneProfile + Wise Old Man)**:
   - Pulls **skill levels**, **completed & in-progress quests**, and **achievement diaries** from the public **[RuneProfile API](https://api.runeprofile.com/v1/docs)** (`api.runeprofile.com`).
   - Pulls **Hiscores levels** and **boss kill counts** from **Wise Old Man**, with fallback to official Jagex Ironman Hiscores via the local proxy.
-  - Automatically checks off `Partially complete:` steps once a quest is started, and clearly tags untracked unlocks/miniquests (such as Stronghold of Security and Natural history quiz) for one-tap manual completion.
+  - Keeps `Partially complete:` steps visible with an `In progress` badge while started (auto-completing when the full quest finishes or when checked off manually), and tags untracked unlocks/miniquests (such as Stronghold of Security and Natural history quiz) for one-tap manual completion.
   - Includes a one-click **Mark all up to #N complete** button in quest drawers for fast catch-up.
 - **Readiness engine**: Computes what quests, minigames, and bosses are ready now, within reach, or blocked based on your current stats and completed quests.
 - **Responsive & local-first**: Mobile-friendly layout with zero horizontal overflow, clean direct numeric skill inputs, and `localStorage` persistence with JSON backup export.
