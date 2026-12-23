@@ -24,6 +24,82 @@ export async function fetchOptimalIronmanGuide() {
   return parseOptimalGuideHtml(data.parse.text['*'], data.parse.revid);
 }
 
+function cleanNoteText(raw) {
+  return String(raw || '')
+    .replace(/\s+/g, ' ')
+    .replace(/\s+([.,;:!?])/g, '$1')
+    .replace(/\(\s+/g, '(')
+    .replace(/\s+\)/g, ')')
+    .trim();
+}
+
+function extractNoteBlocks(td) {
+  if (!td) return [];
+  const clone = td.cloneNode(true);
+  clone.querySelectorAll('sup, style, script').forEach((el) => el.remove());
+
+  function parseList(listEl) {
+    const items = [];
+    for (const child of Array.from(listEl.children)) {
+      if (child.tagName !== 'LI') continue;
+      const textParts = [];
+      const sub = [];
+      for (const node of Array.from(child.childNodes)) {
+        if (node.nodeType === 1 && (node.tagName === 'UL' || node.tagName === 'OL')) {
+          sub.push(...parseList(node));
+        } else {
+          textParts.push(node.textContent || '');
+        }
+      }
+      const text = cleanNoteText(textParts.join(' '));
+      if (text || sub.length) {
+        const obj = { text };
+        if (sub.length) obj.sub = sub;
+        items.push(obj);
+      }
+    }
+    return items;
+  }
+
+  const blocks = [];
+  let looseText = [];
+  const flushLoose = () => {
+    const t = cleanNoteText(looseText.join(' '));
+    looseText = [];
+    if (t) blocks.push({ type: 'p', text: t });
+  };
+
+  function walk(container) {
+    for (const node of Array.from(container.childNodes)) {
+      if (node.nodeType === 3) {
+        looseText.push(node.textContent || '');
+      } else if (node.nodeType === 1) {
+        const tag = node.tagName;
+        if (tag === 'UL' || tag === 'OL') {
+          flushLoose();
+          const items = parseList(node);
+          if (items.length) blocks.push({ type: 'ul', items });
+        } else if (tag === 'P') {
+          flushLoose();
+          const t = cleanNoteText(node.textContent || '');
+          if (t) blocks.push({ type: 'p', text: t });
+        } else if (tag === 'DIV') {
+          flushLoose();
+          walk(node);
+        } else if (tag === 'BR') {
+          flushLoose();
+        } else {
+          looseText.push(node.textContent || '');
+        }
+      }
+    }
+  }
+
+  walk(clone);
+  flushLoose();
+  return blocks;
+}
+
 /**
  * Parses the live MediaWiki HTML into structured Quest Cape requirements
  * and ordered Ironman steps (quests, unlocks, diaries, and training rows).
@@ -93,7 +169,8 @@ export function parseOptimalGuideHtml(htmlString, revid) {
 
     const qpRaw = tds[3] ? tds[3].textContent.trim() : '0';
     const totalQpRaw = tds[4] ? tds[4].textContent.trim() : '';
-    const notes = tds[5] ? tds[5].textContent.replace(/\s+/g, ' ').trim() : '';
+    const notes = tds[5] ? cleanNoteText(tds[5].textContent) : '';
+    const notesBlocks = tds[5] ? extractNoteBlocks(tds[5]) : [];
     const location = tds[6] ? tds[6].textContent.replace(/\s+/g, ' ').trim() : '';
 
     let kind = 'quest';
@@ -122,6 +199,7 @@ export function parseOptimalGuideHtml(htmlString, revid) {
       qp: /^\d+$/.test(qpRaw) ? parseInt(qpRaw, 10) : 0,
       totalQp: /^\d+$/.test(totalQpRaw) ? parseInt(totalQpRaw, 10) : null,
       notes,
+      notesBlocks,
       location,
     });
   }

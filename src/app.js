@@ -16,7 +16,7 @@ import {
 } from './services/osrsApi.js';
 
 const STATE_KEY = 'ironman_companion_state_v1';
-const WIKI_CACHE_KEY = 'ironman_companion_wiki_v1';
+const WIKI_CACHE_KEY = 'ironman_companion_wiki_v2';
 
 // Uniform 16px, 1.5px stroke SVG line icons (unslop rule: zero emoji)
 const ICONS = {
@@ -52,6 +52,31 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+function renderNoteBlocks(step, heading = 'Ironman routing notes') {
+  const blocks = Array.isArray(step?.notesBlocks) && step.notesBlocks.length > 0 ? step.notesBlocks : null;
+  if (!blocks && !step?.notes) return '';
+
+  const renderItems = (items, cls = 'note-list') => `
+    <ul class="${cls}">
+      ${items.map((it) => `
+        <li>
+          ${escapeHtml(it.text)}
+          ${it.sub && it.sub.length ? renderItems(it.sub, 'note-sublist') : ''}
+        </li>
+      `).join('')}
+    </ul>
+  `;
+
+  const body = blocks
+    ? blocks.map((b) => (b.type === 'ul' ? renderItems(b.items) : `<p class="note-p">${escapeHtml(b.text)}</p>`)).join('')
+    : `<p class="note-p">${escapeHtml(step.notes)}</p>`;
+
+  return `
+    <div class="note-heading">${escapeHtml(heading)}</div>
+    ${body}
+  `;
+}
+
 function loadState() {
   const defaults = {
     tab: 'next',
@@ -59,11 +84,12 @@ function loadState() {
     mode: 'ironman',
     lastSyncLabel: 'Manual levels',
     skills: { ...FRESH_ACCOUNT_SKILLS },
-    completedQuests: {},  // normalized quest name -> true
-    inProgressQuests: {}, // normalized quest name -> true
-    completedDiaries: {}, // e.g. "easy ardougne" -> true
-    completedSteps: {},   // stepId -> true (for non-quest / partial / diary steps)
-    skippedSteps: {},     // stepId -> true
+    completedQuests: {},     // normalized quest name -> true
+    inProgressQuests: {},    // normalized quest name -> true
+    completedDiaries: {},    // e.g. "easy ardougne" -> true
+    completedSteps: {},      // stepId -> true (manual or non-quest completions)
+    manualStepOverrides: {}, // stepId -> false when user explicitly unchecks an inferred step
+    skippedSteps: {},        // stepId -> true
     completedMilestones: {},
     skippedMilestones: {},
     upkeepDone: {},
@@ -93,7 +119,7 @@ function loadWikiGuide() {
     const raw = localStorage.getItem(WIKI_CACHE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed?.steps?.length > 50) return parsed;
+      if (parsed?.steps?.length > 50 && parsed.steps.some((s) => Array.isArray(s.notesBlocks))) return parsed;
     }
   } catch {
     // fallback
@@ -175,24 +201,41 @@ function isDiaryStepDone(title) {
   return false;
 }
 
+function isUntrackedStep(step) {
+  if (step.kind === 'unlock') return true;
+  const k = normQuest(step.canonical);
+  return k === 'knight waves training grounds' || k === 'natural history quiz';
+}
+
 function isStepDone(step) {
+  if (state.manualStepOverrides?.[step.id] === false) return false;
+  if (state.completedSteps[step.id]) return true;
+
   if (step.kind === 'train') {
-    if (state.completedSteps[step.id]) return true;
     if (step.skill && step.targetLevel) {
       return (state.skills[step.skill] || 1) >= step.targetLevel;
     }
     return false;
   }
   if (step.kind === 'diary') {
-    return isDiaryStepDone(step.title) || Boolean(state.completedSteps[step.id]);
-  }
-  if (step.kind === 'quest' || step.kind === 'miniquest') {
-    return isQuestDone(step.canonical) || Boolean(state.completedSteps[step.id]);
+    return isDiaryStepDone(step.title);
   }
   if (step.kind === 'partial') {
-    return isQuestDone(step.canonical) || Boolean(state.completedSteps[step.id]);
+    // Partial quest steps (e.g. Pirate's Treasure, Enter the Abyss, Fairytale II) count as done
+    // once the quest is either in progress or finished.
+    return isQuestDone(step.canonical) || isQuestInProgress(step.canonical);
   }
-  return Boolean(state.completedSteps[step.id]);
+  if (step.kind === 'unlock') {
+    // Hybrid unlock row: "Unlock: Barbarian Assault teleport Partially complete: Alfred Grimhand's Barcrawl"
+    if (step.title.toLowerCase().includes("alfred grimhand's barcrawl")) {
+      return isQuestDone("Alfred Grimhand's Barcrawl") || isQuestInProgress("Alfred Grimhand's Barcrawl");
+    }
+    return false;
+  }
+  if (step.kind === 'quest' || step.kind === 'miniquest') {
+    return isQuestDone(step.canonical);
+  }
+  return false;
 }
 
 function calcQuestPoints() {
@@ -354,6 +397,7 @@ async function handleAccountSync(rsnInput, modeInput) {
       state.inProgressQuests = {};
       state.completedDiaries = {};
       state.completedSteps = {};
+      state.manualStepOverrides = {};
       state.skippedSteps = {};
       state.bossKc = {};
     }
@@ -406,15 +450,18 @@ async function handleAccountSync(rsnInput, modeInput) {
 
 function markStepsUpTo(maxOrder) {
   let count = 0;
+  state.manualStepOverrides = state.manualStepOverrides || {};
   for (const step of wikiGuide.steps) {
     if (step.order > maxOrder) break;
     if (step.kind === 'quest' || step.kind === 'miniquest') {
       state.completedQuests[normQuest(step.canonical)] = true;
       state.completedSteps[step.id] = true;
+      delete state.manualStepOverrides[step.id];
       delete state.skippedSteps[step.id];
       count++;
     } else if (step.kind !== 'train') {
       state.completedSteps[step.id] = true;
+      delete state.manualStepOverrides[step.id];
       delete state.skippedSteps[step.id];
       count++;
     }
@@ -461,30 +508,38 @@ function closeDrawer() {
 function toggleStepDone(stepId) {
   const step = wikiGuide.steps.find((s) => s.id === stepId);
   if (!step) return;
+  state.manualStepOverrides = state.manualStepOverrides || {};
   const currentlyDone = isStepDone(step);
   if (step.kind === 'quest' || step.kind === 'miniquest') {
     const key = normQuest(step.canonical);
     if (currentlyDone) {
       delete state.completedQuests[key];
       delete state.completedSteps[step.id];
+      state.manualStepOverrides[step.id] = false;
     } else {
       state.completedQuests[key] = true;
       state.completedSteps[step.id] = true;
+      delete state.manualStepOverrides[step.id];
       delete state.skippedSteps[step.id];
     }
   } else if (step.kind === 'train') {
     if (currentlyDone) {
       delete state.completedSteps[step.id];
+      state.manualStepOverrides[step.id] = false;
     } else {
       state.completedSteps[step.id] = true;
+      delete state.manualStepOverrides[step.id];
       if (step.skill && step.targetLevel && (state.skills[step.skill] || 1) < step.targetLevel) {
         state.skills[step.skill] = step.targetLevel;
       }
     }
   } else {
-    if (currentlyDone) delete state.completedSteps[step.id];
-    else {
+    if (currentlyDone) {
+      delete state.completedSteps[step.id];
+      state.manualStepOverrides[step.id] = false;
+    } else {
       state.completedSteps[step.id] = true;
+      delete state.manualStepOverrides[step.id];
       delete state.skippedSteps[step.id];
     }
   }
@@ -525,7 +580,10 @@ function applyPreset(preset) {
     state.mode = 'ironman';
     state.skills = { ...FRESH_ACCOUNT_SKILLS };
     state.completedQuests = {};
+    state.inProgressQuests = {};
+    state.completedDiaries = {};
     state.completedSteps = {};
+    state.manualStepOverrides = {};
     state.skippedSteps = {};
     state.completedMilestones = {};
     state.skippedMilestones = {};
@@ -538,6 +596,9 @@ function applyPreset(preset) {
     state.mode = 'ironman';
     state.skills = { ...EXAMPLE_MIDGAME_SKILLS };
     state.completedQuests = {};
+    state.inProgressQuests = {};
+    state.completedDiaries = {};
+    state.manualStepOverrides = {};
     for (const q of EXAMPLE_MIDGAME_QUESTS) {
       state.completedQuests[normQuest(q)] = true;
     }
@@ -626,8 +687,11 @@ function renderSidebar() {
         </div>
         <div class="wiki-meta">
           <div class="wiki-meta-row">
-            <span>Wiki guide</span>
-            <span class="tabular">rev. ${wikiGuide.revid}</span>
+            <a href="${escapeHtml(wikiGuide.sourceUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;">
+              <span>Optimal guide</span>
+              ${ICONS.external}
+            </a>
+            <span class="tabular" style="white-space:nowrap;">rev. ${wikiGuide.revid}</span>
           </div>
           <button class="btn btn-sm" id="btn-refresh-wiki" ${wikiStatus.syncing ? 'disabled' : ''}>
             ${ICONS.refresh}
@@ -718,6 +782,7 @@ function renderStepRow(step, compact = false) {
   }
 
   const inProgress = !done && step.canonical && isQuestInProgress(step.canonical);
+  const manualOnly = !done && isUntrackedStep(step);
   const gainsHtml = (step.levelGains || [])
     .map((g) => `<span class="meta-chip tabular">${g.level} ${escapeHtml(g.skill)}</span>`)
     .join('');
@@ -733,6 +798,7 @@ function renderStepRow(step, compact = false) {
           <span class="dot ${done ? 'dot-green' : inProgress ? 'dot-yellow' : step.kind === 'diary' ? 'dot-blue' : 'dot-red'}"></span>
           <span class="step-title" data-open-drawer="quest:${step.id}">${escapeHtml(step.title)}</span>
           ${inProgress ? '<span class="meta-chip" style="color:var(--osrs-yellow);">In progress</span>' : ''}
+          ${manualOnly ? '<span class="meta-chip">Manual check</span>' : ''}
           ${step.qp > 0 ? `<span class="meta-chip tabular">+${step.qp} QP</span>` : ''}
           ${gainsHtml}
         </div>
@@ -740,14 +806,14 @@ function renderStepRow(step, compact = false) {
           ${step.location ? `<span>Location: ${escapeHtml(step.location)}</span>` : ''}
           ${step.totalQp ? `<span class="tabular">Total ${step.totalQp} QP</span>` : ''}
         </div>
-        ${step.notes && isExpanded ? `
+        ${(step.notesBlocks?.length || step.notes) && isExpanded ? `
           <div class="osrs-parchment step-notes-preview">
-            <strong>Ironman routing note:</strong> ${escapeHtml(step.notes)}
+            ${renderNoteBlocks(step)}
           </div>
         ` : ''}
       </div>
       <div class="step-actions">
-        ${step.notes ? `
+        ${step.notesBlocks?.length || step.notes ? `
           <button class="btn btn-sm btn-ghost" data-expand-step="${step.id}">
             ${isExpanded ? ICONS.chevronUp : ICONS.chevronDown}
             <span>${isExpanded ? 'Hide note' : 'Note'}</span>
@@ -845,7 +911,7 @@ function renderNextUpView() {
 
     ${isBrandNew ? `
       <div class="osrs-parchment section">
-        <strong>Starting fresh on Tutorial Island or Lumbridge:</strong> Follow the first 12 steps below straight from the live OSRS Wiki Optimal Ironman Quest Guide. Grab the 10,000 gp from Stronghold of Security, unlock Varlamore and Sailing early, and skip slow level 1–30 skill training with quest rewards.
+        <strong>Starting fresh on Tutorial Island or Lumbridge:</strong> Follow the first 12 steps below straight from the live <a href="${escapeHtml(wikiGuide.sourceUrl)}" target="_blank" rel="noopener noreferrer">OSRS Wiki Optimal Ironman Quest Guide</a>. Grab the 10,000 gp from Stronghold of Security, open Varlamore and Sailing early, and skip slow level 1–30 skill training with quest rewards.
       </div>
     ` : ''}
 
@@ -854,7 +920,13 @@ function renderNextUpView() {
     <section class="section">
       <div class="section-head">
         <h2 class="section-title">Next 5 steps in optimal ironman order</h2>
-        <button class="btn btn-sm btn-ghost" data-nav="quests">View all ${wikiGuide.steps.length} steps</button>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <a class="btn btn-sm btn-ghost" href="${escapeHtml(wikiGuide.sourceUrl)}" target="_blank" rel="noopener noreferrer">
+            <span>Wiki guide</span>
+            ${ICONS.external}
+          </a>
+          <button class="btn btn-sm btn-ghost" data-nav="quests">View all ${wikiGuide.steps.length} steps</button>
+        </div>
       </div>
       <div class="osrs-window list-window">
         ${nextSteps.length
@@ -1102,7 +1174,7 @@ function renderSkillsView() {
           <span class="section-sub" style="margin-left:auto;">${escapeHtml(state.lastSyncLabel)}</span>
         </form>
         <div style="font-size:12px;color:var(--text-muted);margin-top:10px;line-height:1.5;">
-          <strong>Auto-syncing quests:</strong> OSRS Wiki's WikiSync restricts third-party websites (HTTP 403). To auto-sync completed quests and achievement diaries here, install the free <a href="https://runeprofile.com/" target="_blank" rel="noopener noreferrer">RuneProfile</a> plugin from the RuneLite Plugin Hub and log in once — or click any quest in <em>Quest path</em> to mark all steps up to it complete in one click.
+          <strong>Auto-syncing quests:</strong> To auto-sync completed quests and achievement diaries here, install the free <a href="https://runeprofile.com/" target="_blank" rel="noopener noreferrer">RuneProfile</a> plugin from the RuneLite Plugin Hub and log in once — or click any quest in <em>Quest path</em> to mark all steps up to it complete in one click.
         </div>
       </div>
     </section>
@@ -1274,9 +1346,15 @@ function renderDrawer() {
         </div>
       ` : ''}
 
-      ${item.notes ? `
+      ${isUntrackedStep(item) ? `
+        <div style="font-size:12px;color:var(--text-muted);line-height:1.5;">
+          RuneProfile does not expose this step via OSRS quest varbits. Check it off once completed—your manual check is preserved across future account syncs.
+        </div>
+      ` : ''}
+
+      ${item.notesBlocks?.length || item.notes ? `
         <div class="osrs-parchment">
-          <strong>Ironman routing note:</strong> ${escapeHtml(item.notes)}
+          ${renderNoteBlocks(item)}
         </div>
       ` : ''}
 

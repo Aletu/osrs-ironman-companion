@@ -124,6 +124,44 @@ a:hover {
   font-weight: 600;
 }
 
+.osrs-parchment a {
+  color: #4A2E07;
+  text-decoration: underline;
+}
+
+.note-heading {
+  font-weight: 600;
+  color: #140F0A;
+  margin-bottom: 6px;
+}
+
+.note-p {
+  margin: 0 0 6px;
+}
+
+.note-p:last-child {
+  margin-bottom: 0;
+}
+
+.note-list,
+.note-sublist {
+  margin: 4px 0 6px;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.note-list:last-child,
+.note-sublist:last-child {
+  margin-bottom: 0;
+}
+
+.note-sublist {
+  list-style-type: circle;
+  margin-top: 4px;
+}
+
 /* ── Buttons & Inputs ───────────────────────────────────────────────────────── */
 
 .btn {
