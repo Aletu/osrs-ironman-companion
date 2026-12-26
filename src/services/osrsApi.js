@@ -9,9 +9,38 @@ const WOM_API = 'https://api.wiseoldman.net/v2/players';
 
 /**
  * Fetches and parses the live Optimal Quest Guide/Ironman page directly from
- * the Old School RuneScape Wiki MediaWiki API.
+ * the Old School RuneScape Wiki MediaWiki API. When `currentRevid` is passed
+ * and matches the latest revision on the Wiki, returns `{ upToDate: true }`
+ * with the revision timestamp without re-downloading the full page HTML.
  */
-export async function fetchOptimalIronmanGuide() {
+export async function fetchOptimalIronmanGuide(currentRevid = null) {
+  let latestRevid = null;
+  let revTimestamp = null;
+
+  try {
+    const revUrl = `${WIKI_API}?action=query&prop=revisions&rvprop=ids|timestamp&titles=Optimal_quest_guide/Ironman&format=json&origin=*`;
+    const revRes = await fetch(revUrl, { mode: 'cors' });
+    if (revRes.ok) {
+      const revData = await revRes.json();
+      const pages = revData?.query?.pages || {};
+      const page = Object.values(pages)[0];
+      const latest = page?.revisions?.[0];
+      if (latest?.revid) {
+        latestRevid = latest.revid;
+        revTimestamp = latest.timestamp || null;
+        if (currentRevid && Number(latestRevid) === Number(currentRevid)) {
+          return {
+            upToDate: true,
+            revid: latestRevid,
+            revTimestamp,
+          };
+        }
+      }
+    }
+  } catch {
+    // Fall through to full parse request
+  }
+
   const url = `${WIKI_API}?action=parse&page=Optimal_quest_guide/Ironman&prop=text|revid&format=json&origin=*`;
   const res = await fetch(url, { mode: 'cors' });
   if (!res.ok) {
@@ -21,7 +50,12 @@ export async function fetchOptimalIronmanGuide() {
   if (!data?.parse?.text?.['*']) {
     throw new Error('Unexpected response from OSRS Wiki API');
   }
-  return parseOptimalGuideHtml(data.parse.text['*'], data.parse.revid);
+  const parsed = parseOptimalGuideHtml(data.parse.text['*'], data.parse.revid);
+  if (revTimestamp) parsed.revTimestamp = revTimestamp;
+  return {
+    upToDate: Boolean(currentRevid && Number(parsed.revid) === Number(currentRevid)),
+    ...parsed,
+  };
 }
 
 function cleanNoteText(raw) {

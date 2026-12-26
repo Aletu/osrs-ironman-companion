@@ -109,6 +109,7 @@ function loadState() {
     gearStyle: 'melee',
     ownedGear: {},           // gear item id -> true | false (manual override)
     collectionLog: {},       // normalized lowercase CLog item name -> true
+    isPreset: false,
   };
   try {
     const raw = localStorage.getItem(STATE_KEY);
@@ -146,9 +147,10 @@ let wikiStatus = {
   notice: null, // { type: 'info' | 'ok' | 'err', text: string }
 };
 let accountSyncing = false;
+let pendingSyncRsn = null;
 const expandedSteps = new Set();
 const wikiSummaryCache = new Map();
-let activeDrawer = null; // { type: 'minigame' | 'boss' | 'quest', id: string }
+let activeDrawer = null; // { type: 'minigame' | 'boss' | 'quest' | 'gear', id: string }
 
 function saveState() {
   try {
@@ -525,26 +527,55 @@ function setNotice(type, text) {
   render();
 }
 
+function formatShortDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
 async function refreshWikiGuide(silent = false) {
   if (wikiStatus.syncing) return;
   wikiStatus.syncing = true;
   if (!silent) render();
+  const prevRevid = wikiGuide?.revid || null;
   try {
-    const fresh = await fetchOptimalIronmanGuide();
-    fresh.liveSynced = true;
-    wikiGuide = fresh;
-    wikiStatus.liveSynced = true;
-    try {
-      localStorage.setItem(WIKI_CACHE_KEY, JSON.stringify(fresh));
-    } catch {
-      // ignore storage errors
-    }
-    if (!silent) {
-      setNotice('ok', `Synced live OSRS Wiki Optimal Ironman Guide (rev. ${fresh.revid}, ${fresh.steps.length} steps)`);
+    const fresh = await fetchOptimalIronmanGuide(prevRevid);
+    const revDate = formatShortDate(fresh.revTimestamp || wikiGuide?.revTimestamp);
+
+    if (fresh.upToDate) {
+      wikiGuide = {
+        ...wikiGuide,
+        liveSynced: true,
+        fetchedAt: new Date().toISOString(),
+        revTimestamp: fresh.revTimestamp || wikiGuide.revTimestamp || null,
+      };
+      wikiStatus.liveSynced = true;
+      try {
+        localStorage.setItem(WIKI_CACHE_KEY, JSON.stringify(wikiGuide));
+      } catch {
+        // ignore storage errors
+      }
+      if (!silent) {
+        setNotice('info', `Wiki guide is already on the latest version (rev. ${fresh.revid}${revDate ? `, ${revDate}` : ''})`);
+      }
+    } else {
+      const updated = { ...fresh, liveSynced: true };
+      delete updated.upToDate;
+      wikiGuide = updated;
+      wikiStatus.liveSynced = true;
+      try {
+        localStorage.setItem(WIKI_CACHE_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore storage errors
+      }
+      if (!silent) {
+        setNotice('ok', `Updated Optimal Ironman Guide to rev. ${updated.revid}${revDate ? ` (${revDate})` : ''} · ${updated.steps.length} steps`);
+      }
     }
   } catch (err) {
     if (!silent) {
-      setNotice('info', `Using bundled Dec 2026 Wiki snapshot (rev. ${wikiGuide.revid}). Live fetch blocked or offline: ${err.message}`);
+      setNotice('info', `Using cached Wiki snapshot (rev. ${wikiGuide.revid}). Live fetch blocked or offline: ${err.message}`);
     }
   } finally {
     wikiStatus.syncing = false;
@@ -559,16 +590,30 @@ async function handleAccountSync(rsnInput, modeInput) {
     setNotice('err', 'Enter an Old School RuneScape username to sync');
     return;
   }
-  const switchingAccount = state.rsn && state.rsn.trim().toLowerCase() !== rsn.toLowerCase();
+
+  const prevRsn = (state.rsn || '').trim();
+  const prevIsPreset = Boolean(state.isPreset);
+  const isSameAccount = !prevIsPreset && Boolean(prevRsn) && prevRsn.toLowerCase() === rsn.toLowerCase();
+  const switchingAccount = prevIsPreset || (Boolean(prevRsn) && prevRsn.toLowerCase() !== rsn.toLowerCase());
+
+  const prevSkills = { ...state.skills };
+  const prevQuests = { ...state.completedQuests };
+  const prevInProgress = { ...state.inProgressQuests };
+  const prevDiaries = { ...state.completedDiaries };
+  const prevClog = { ...state.collectionLog };
+  const prevBossKc = { ...state.bossKc };
+
   accountSyncing = true;
-  state.rsn = rsn;
-  if (modeInput) state.mode = modeInput;
-  saveState();
+  pendingSyncRsn = rsn;
   render();
 
   try {
-    const res = await syncPlayerAccount(rsn, state.mode);
+    const res = await syncPlayerAccount(rsn, modeInput || state.mode);
+
+    state.rsn = rsn;
+    state.isPreset = false;
     if (res.accountType) state.mode = res.accountType;
+    else if (modeInput) state.mode = modeInput;
 
     // Reset skills to base 1 (10 HP) before applying synced levels so switching from a preset doesn't leave stale levels
     state.skills = { ...FRESH_ACCOUNT_SKILLS };
@@ -597,6 +642,11 @@ async function handleAccountSync(rsnInput, modeInput) {
     let questsImported = 0;
     let diariesImported = 0;
     let clogImported = 0;
+    const newQuestNames = [];
+    let newStartedCount = 0;
+    let newDiaryCount = 0;
+    const newClogNames = [];
+
     if (res.questsSynced) {
       state.completedQuests = {};
       state.inProgressQuests = {};
@@ -605,44 +655,104 @@ async function handleAccountSync(rsnInput, modeInput) {
         if (qStatus === 2) {
           state.completedQuests[key] = true;
           questsImported++;
+          if (isSameAccount && !prevQuests[key]) newQuestNames.push(qName);
         } else if (qStatus === 1) {
           state.inProgressQuests[key] = true;
+          if (isSameAccount && !prevInProgress[key] && !prevQuests[key]) newStartedCount++;
         }
       }
       state.completedDiaries = {};
       for (const [area, tiers] of Object.entries(res.diaries || {})) {
         for (const [tier, isDone] of Object.entries(tiers || {})) {
           if (isDone) {
-            state.completedDiaries[`${tier.toLowerCase()} ${area.toLowerCase()}`] = true;
+            const dKey = `${tier.toLowerCase()} ${area.toLowerCase()}`;
+            state.completedDiaries[dKey] = true;
             diariesImported++;
+            if (isSameAccount && !prevDiaries[dKey]) newDiaryCount++;
           }
         }
       }
       if (Array.isArray(res.collectionLog)) {
         state.collectionLog = {};
         for (const itemName of res.collectionLog) {
-          state.collectionLog[String(itemName).toLowerCase()] = true;
+          const cKey = String(itemName).toLowerCase();
+          state.collectionLog[cKey] = true;
           clogImported++;
+          if (isSameAccount && !prevClog[cKey]) newClogNames.push(itemName);
         }
       }
     }
 
+    let bossKcGain = 0;
     if (Object.keys(res.bossKc).length > 0) {
+      for (const [k, kc] of Object.entries(res.bossKc)) {
+        if (isSameAccount && typeof kc === 'number' && kc > (prevBossKc[k] || 0)) {
+          bossKcGain += kc - (prevBossKc[k] || 0);
+        }
+      }
       state.bossKc = { ...state.bossKc, ...res.bossKc };
     }
     state.lastSyncLabel = `Synced via ${res.sources.join(' + ')}`;
     saveState();
 
-    const parts = [];
-    if (questsImported > 0) parts.push(`${questsImported} quests`);
-    if (diariesImported > 0) parts.push(`${diariesImported} diary tiers`);
-    if (clogImported > 0) parts.push(`${clogImported} CLog items`);
-    const extra = parts.length ? ` (${parts.join(', ')} synced)` : '';
     const noteText = !res.questsSynced && res.notes.length ? ` — ${res.notes[0]}` : '';
-    setNotice(res.questsSynced ? 'ok' : 'info', `Synced ${res.rsn} from ${res.sources.join(' and ')}${extra}${noteText}`);
+
+    if (isSameAccount) {
+      const changeParts = [];
+
+      if (newQuestNames.length > 0) {
+        const n = newQuestNames.length;
+        const detail = n <= 2 ? ` (${newQuestNames.join(', ')})` : '';
+        changeParts.push(`${n} new quest${n > 1 ? 's' : ''}${detail}`);
+      }
+      if (newStartedCount > 0) {
+        changeParts.push(`${newStartedCount} quest${newStartedCount > 1 ? 's' : ''} started`);
+      }
+      if (newDiaryCount > 0) {
+        changeParts.push(`${newDiaryCount} new diary tier${newDiaryCount > 1 ? 's' : ''}`);
+      }
+      if (newClogNames.length > 0) {
+        const n = newClogNames.length;
+        const detail = n === 1 ? ` (${newClogNames[0]})` : '';
+        changeParts.push(`${n} new CLog item${n > 1 ? 's' : ''}${detail}`);
+      }
+
+      const skillDiffs = [];
+      for (const skill of SKILLS_ORDER) {
+        const before = prevSkills[skill] || 1;
+        const after = state.skills[skill] || 1;
+        if (after !== before) {
+          skillDiffs.push(`${skill} ${before}→${after}`);
+        }
+      }
+      if (skillDiffs.length > 0) {
+        const formatted = skillDiffs.length <= 4
+          ? skillDiffs.join(', ')
+          : `${skillDiffs.slice(0, 3).join(', ')} +${skillDiffs.length - 3} more skills`;
+        changeParts.push(formatted);
+      }
+
+      if (bossKcGain > 0) {
+        changeParts.push(`+${bossKcGain} boss KC`);
+      }
+
+      if (changeParts.length === 0) {
+        setNotice('info', `${res.rsn} is already up to date — no new skill, quest, or CLog changes${noteText}`);
+      } else {
+        setNotice('ok', `Updated ${res.rsn}: ${changeParts.join(' · ')}`);
+      }
+    } else {
+      const parts = [];
+      if (questsImported > 0) parts.push(`${questsImported} quest${questsImported === 1 ? '' : 's'}`);
+      if (diariesImported > 0) parts.push(`${diariesImported} diary tier${diariesImported === 1 ? '' : 's'}`);
+      if (clogImported > 0) parts.push(`${clogImported} CLog item${clogImported === 1 ? '' : 's'}`);
+      const extra = parts.length ? ` (${parts.join(', ')} synced)` : '';
+      setNotice(res.questsSynced ? 'ok' : 'info', `Synced ${res.rsn} from ${res.sources.join(' and ')}${extra}${noteText}`);
+    }
   } catch (err) {
     setNotice('err', err.message || 'Account sync failed');
   } finally {
+    pendingSyncRsn = null;
     accountSyncing = false;
     render();
   }
@@ -777,6 +887,7 @@ function toggleMilestoneSkip(id) {
 function applyPreset(preset) {
   if (preset === 'fresh') {
     state.rsn = '';
+    state.isPreset = true;
     state.mode = 'ironman';
     state.skills = { ...FRESH_ACCOUNT_SKILLS };
     state.completedQuests = {};
@@ -796,6 +907,7 @@ function applyPreset(preset) {
     setNotice('ok', 'Reset to fresh Ironman (level 3 combat, 0 quest points)');
   } else if (preset === 'midgame') {
     state.rsn = 'Midgame Preview';
+    state.isPreset = true;
     state.mode = 'ironman';
     state.skills = { ...EXAMPLE_MIDGAME_SKILLS };
     state.completedQuests = {};
@@ -1562,7 +1674,7 @@ function renderSkillsView() {
     <section class="section">
       <div class="osrs-window" style="padding:16px;">
         <form id="sync-form" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
-          <input class="input" id="rsn-input" type="text" placeholder="RuneScape username (RSN)" value="${escapeHtml(state.rsn)}" style="flex:1 1 180px;min-width:0;max-width:100%;" />
+          <input class="input" id="rsn-input" type="text" placeholder="RuneScape username (RSN)" value="${escapeHtml(pendingSyncRsn ?? state.rsn)}" style="flex:1 1 180px;min-width:0;max-width:100%;" />
           <select class="select" id="mode-select" aria-label="Account mode">
             <option value="ironman" ${state.mode === 'ironman' ? 'selected' : ''}>Ironman</option>
             <option value="hardcore" ${state.mode === 'hardcore' ? 'selected' : ''}>Hardcore Ironman</option>
