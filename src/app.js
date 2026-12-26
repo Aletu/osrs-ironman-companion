@@ -399,6 +399,9 @@ async function handleAccountSync(rsnInput, modeInput) {
       state.completedSteps = {};
       state.manualStepOverrides = {};
       state.skippedSteps = {};
+      state.completedMilestones = {};
+      state.skippedMilestones = {};
+      state.upkeepDone = {};
       state.bossKc = {};
     }
 
@@ -587,6 +590,7 @@ function applyPreset(preset) {
     state.skippedSteps = {};
     state.completedMilestones = {};
     state.skippedMilestones = {};
+    state.upkeepDone = {};
     state.bossKc = {};
     state.questPhase = 1;
     state.lastSyncLabel = 'Fresh ironman preset';
@@ -603,7 +607,10 @@ function applyPreset(preset) {
       state.completedQuests[normQuest(q)] = true;
     }
     state.completedSteps = {};
+    state.skippedSteps = {};
     state.completedMilestones = { wintertodt: true, tempoross: true, scurrius: true, 'crazy-arch': true };
+    state.skippedMilestones = {};
+    state.upkeepDone = {};
     state.bossKc = { wintertodt: 142, tempoross: 64, scurrius: 38, barrows: 19, lunar_chests: 4 };
     state.questPhase = 3;
     state.lastSyncLabel = 'Mid-game example preset';
