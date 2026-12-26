@@ -54,6 +54,7 @@ export const PHASES = [
 export const MINIGAMES = [
   {
     id: 'wintertodt',
+    icon: 'Tome_of_Fire.png',
     name: 'Wintertodt',
     phase: 1,
     category: 'Skilling boss',
@@ -69,6 +70,7 @@ export const MINIGAMES = [
   },
   {
     id: 'tempoross',
+    icon: 'Fish_barrel.png',
     name: 'Tempoross',
     phase: 1,
     category: 'Skilling boss',
@@ -84,6 +86,7 @@ export const MINIGAMES = [
   },
   {
     id: 'gotr',
+    icon: 'Abyssal_needle.png',
     name: 'Guardians of the Rift',
     phase: 2,
     category: 'Runecraft minigame',
@@ -99,6 +102,7 @@ export const MINIGAMES = [
   },
   {
     id: 'hunter-rumours',
+    icon: "Huntsman%27s_kit.png",
     name: 'Hunter Rumours',
     phase: 2,
     category: 'Varlamore skilling',
@@ -114,6 +118,7 @@ export const MINIGAMES = [
   },
   {
     id: 'giants-foundry',
+    icon: 'Double_ammo_mould.png',
     name: 'Giants\' Foundry',
     phase: 2,
     category: 'Smithing minigame',
@@ -129,6 +134,7 @@ export const MINIGAMES = [
   },
   {
     id: 'mahogany-homes',
+    icon: 'Plank_sack.png',
     name: 'Mahogany Homes',
     phase: 2,
     category: 'Construction',
@@ -144,6 +150,7 @@ export const MINIGAMES = [
   },
   {
     id: 'farming-contracts',
+    icon: 'Seed_box.png',
     name: 'Farming Guild Contracts',
     phase: 2,
     category: 'Passive supply engine',
@@ -159,6 +166,7 @@ export const MINIGAMES = [
   },
   {
     id: 'pest-control',
+    icon: 'Void_knight_top.png',
     name: 'Pest Control',
     phase: 3,
     category: 'Combat minigame',
@@ -175,6 +183,7 @@ export const MINIGAMES = [
   },
   {
     id: 'mastering-mixology',
+    icon: 'Prescription_goggles_(focused).png',
     name: 'Mastering Mixology',
     phase: 3,
     category: 'Herblore minigame',
@@ -190,6 +199,7 @@ export const MINIGAMES = [
   },
   {
     id: 'hallowed-sepulchre',
+    icon: 'Hallowed_ring.png',
     name: 'Hallowed Sepulchre',
     phase: 4,
     category: 'Agility minigame',
@@ -208,6 +218,7 @@ export const MINIGAMES = [
 export const BOSSES = [
   {
     id: 'scurrius',
+    icon: "Scurrius%27_spine.png",
     name: 'Scurrius',
     phase: 2,
     tier: 'Early PvM',
@@ -224,6 +235,7 @@ export const BOSSES = [
   },
   {
     id: 'crazy-arch',
+    icon: 'Rune_crossbow.png',
     name: 'Crazy Archaeologist',
     phase: 2,
     tier: 'Early PvM',
@@ -240,6 +252,7 @@ export const BOSSES = [
   },
   {
     id: 'armoured-zombies',
+    icon: 'Zombie_axe.png',
     name: 'Armoured Zombies (Zombie Axe)',
     phase: 3,
     tier: 'Mid-Game Unlock',
@@ -256,6 +269,7 @@ export const BOSSES = [
   },
   {
     id: 'dagannoth-rex',
+    icon: 'Berserker_ring.png',
     name: 'Dagannoth Rex (Solo Safespot)',
     phase: 3,
     tier: 'Mid-Game PvM',
@@ -272,6 +286,7 @@ export const BOSSES = [
   },
   {
     id: 'barrows',
+    icon: "Dharok%27s_helm.png",
     name: 'Barrows Brothers',
     phase: 3,
     tier: 'Mid-Game PvM',
@@ -288,6 +303,7 @@ export const BOSSES = [
   },
   {
     id: 'moons-of-peril',
+    icon: 'Blood_Moon_helm.png',
     name: 'Moons of Peril',
     phase: 3,
     tier: 'Mid-Game PvM',
@@ -304,6 +320,7 @@ export const BOSSES = [
   },
   {
     id: 'royal-titans',
+    icon: 'Twinflame_staff.png',
     name: 'Royal Titans',
     phase: 3,
     tier: 'Mid-Game PvM',
@@ -320,6 +337,7 @@ export const BOSSES = [
   },
   {
     id: 'fight-caves',
+    icon: 'Fire_cape.png',
     name: 'TzHaar Fight Cave (Fire Cape)',
     phase: 4,
     tier: 'Milestone PvM',
@@ -336,6 +354,7 @@ export const BOSSES = [
   },
   {
     id: 'corrupted-gauntlet',
+    icon: 'Bow_of_Faerdhinen.png',
     name: 'Corrupted Gauntlet',
     phase: 5,
     tier: 'Late-Mid PvM Gate',
@@ -352,6 +371,7 @@ export const BOSSES = [
   },
   {
     id: 'tormented-demons',
+    icon: 'Tormented_synapse.png',
     name: 'Tormented Demons',
     phase: 5,
     tier: 'Late-Mid PvM',

@@ -1058,12 +1058,19 @@ function renderMilestoneCard(item, type) {
   return `
     <div class="osrs-window milestone-card ${ev.done || ev.skipped ? 'is-done' : ''}" data-open-drawer="${type}:${item.id}">
       <div class="milestone-head">
-        <div>
-          <h3 class="milestone-title">${escapeHtml(item.name)}</h3>
-          <div class="milestone-sub">
-            Phase ${item.phase} · ${escapeHtml(item.category || item.tier)}
-            ${item.playstyle === 'optional' ? ' · Optional' : ''}
-            ${kc !== null ? ` · <span class="tabular">${kc} KC</span>` : ''}
+        <div class="milestone-head-left">
+          ${item.icon ? `
+            <div class="osrs-slot osrs-icon-slot">
+              ${renderSprite(wikiIconUrl(item.icon), 'osrs-sprite', item.name)}
+            </div>
+          ` : ''}
+          <div style="min-width:0;">
+            <h3 class="milestone-title">${escapeHtml(item.name)}</h3>
+            <div class="milestone-sub">
+              Phase ${item.phase} · ${escapeHtml(item.category || item.tier)}
+              ${item.playstyle === 'optional' ? ' · Optional' : ''}
+              ${kc !== null ? ` · <span class="tabular">${kc} KC</span>` : ''}
+            </div>
           </div>
         </div>
         <span class="status-label ${ev.readiness}">
@@ -1587,7 +1594,7 @@ function renderSkillsView() {
           return `
             <div class="osrs-slot skill-cell">
               <div class="skill-cell-name">
-                <span class="dot ${cap ? (met ? 'dot-green' : 'dot-yellow') : 'dot-muted'}"></span>
+                ${renderSprite(skillIconUrl(skill), 'osrs-sprite-sm', '')}
                 <span>${skill}</span>
               </div>
               <div class="skill-cell-lvl">
