@@ -254,12 +254,13 @@ export async function syncPlayerAccount(rsn, mode = 'ironman') {
     questsSynced: false,
     quests: {}, // { questName: 0 | 1 | 2 }
     diaries: {}, // { areaName: { Easy: bool, Medium: bool, Hard: bool, Elite: bool } }
+    collectionLog: [], // obtained item names from RuneProfile CLog
     bossKc: {},
     syncedAt: new Date().toISOString(),
     notes: [],
   };
 
-  // 1. Try RuneProfile Public API (sanctioned third-party API for quests, diaries, skills)
+  // 1. Try RuneProfile Public API (sanctioned third-party API for quests, diaries, skills, clog)
   try {
     const rpRes = await fetch(`${RUNEPROFILE_API}/${encodeURIComponent(trimmed)}/full`, { mode: 'cors' });
     if (rpRes.ok) {
@@ -296,6 +297,17 @@ export async function syncPlayerAccount(rsn, mode = 'ironman') {
             }
           }
         }
+      }
+      if (Array.isArray(rp?.collectionLog?.tabs)) {
+        const seen = new Set();
+        for (const tab of rp.collectionLog.tabs) {
+          for (const page of tab?.pages || []) {
+            for (const it of page?.items || []) {
+              if (it?.name && it.quantity > 0) seen.add(it.name);
+            }
+          }
+        }
+        result.collectionLog = [...seen];
       }
       result.sources.push('RuneProfile');
     } else if (rpRes.status === 404) {

@@ -10,6 +10,12 @@ import {
   EXAMPLE_MIDGAME_QUESTS,
 } from './data/progression.js';
 import {
+  GEAR_SLOTS,
+  GEAR_DATA,
+  wikiIconUrl,
+  skillIconUrl,
+} from './data/gear.js';
+import {
   fetchOptimalIronmanGuide,
   fetchWikiSummary,
   syncPlayerAccount,
@@ -22,6 +28,7 @@ const WIKI_CACHE_KEY = 'ironman_companion_wiki_v2';
 const ICONS = {
   compass: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="16.2 7.8 14.1 14.1 7.8 16.2 9.9 9.9 16.2 7.8"/></svg>',
   scroll: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h12a2 2 0 0 0 2-2v-2H10v2a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v3h4"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/></svg>',
+  sword: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"/><line x1="13" y1="19" x2="19" y2="13"/><line x1="16" y1="16" x2="20" y2="20"/><line x1="19" y1="21" x2="21" y2="19"/></svg>',
   flame: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4"/></svg>',
   shield: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
   grid: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>',
@@ -99,6 +106,9 @@ function loadState() {
     showDoneQuests: false,
     milestoneFilter: 'all',
     bossFilter: 'all',
+    gearStyle: 'melee',
+    ownedGear: {},           // gear item id -> true | false (manual override)
+    collectionLog: {},       // normalized lowercase CLog item name -> true
   };
   try {
     const raw = localStorage.getItem(STATE_KEY);
@@ -327,6 +337,182 @@ function evaluateMilestone(item) {
   return { done, skipped, readiness, readinessText, checks, combatChecks };
 }
 
+function renderSprite(url, cls = 'osrs-sprite', alt = '') {
+  return `<img class="${cls}" src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" />`;
+}
+
+function isGearOwned(item) {
+  const manual = state.ownedGear?.[item.id];
+  if (manual === true) return { owned: true, viaClog: false };
+  if (manual === false) return { owned: false, viaClog: false };
+  if (Array.isArray(item.clogNames) && item.clogNames.length > 0 && state.collectionLog) {
+    for (const name of item.clogNames) {
+      if (state.collectionLog[String(name).toLowerCase()]) {
+        return { owned: true, viaClog: true };
+      }
+    }
+  }
+  return { owned: false, viaClog: false };
+}
+
+function evaluateReqBlock(reqBlock) {
+  const checks = [];
+  let missing = 0;
+  let close = 0;
+  if (!reqBlock) return { checks, missing, close, allMet: true };
+
+  for (const [skill, req] of Object.entries(reqBlock.skills || {})) {
+    const cur = state.skills[skill] || 1;
+    const diff = req - cur;
+    const status = diff <= 0 ? 'met' : diff <= 5 ? 'close' : 'missing';
+    if (status === 'missing') missing++;
+    else if (status === 'close') close++;
+    checks.push({ label: `${req} ${skill}`, skill, cur, req, status, kind: 'skill' });
+  }
+
+  if (reqBlock.combat) {
+    const combat = calcCombatLevel(state.skills);
+    const diff = reqBlock.combat - combat;
+    const status = diff <= 0 ? 'met' : diff <= 8 ? 'close' : 'missing';
+    if (status === 'missing') missing++;
+    else if (status === 'close') close++;
+    checks.push({ label: `${reqBlock.combat} Combat`, cur: combat, req: reqBlock.combat, status, kind: 'combat' });
+  }
+
+  for (const q of reqBlock.quests || []) {
+    const met = isQuestDone(q);
+    if (!met) missing++;
+    checks.push({ label: q, status: met ? 'met' : 'missing', kind: 'quest' });
+  }
+
+  return { checks, missing, close, allMet: missing === 0 && close === 0 };
+}
+
+function evaluateGearItem(item) {
+  const { owned, viaClog } = isGearOwned(item);
+  const eq = evaluateReqBlock(item.equipReqs);
+  const ob = evaluateReqBlock(item.obtainReqs);
+
+  // Deduplicated summary of missing requirements (keep highest level if same skill appears in both)
+  const missingSkills = new Map();
+  const missingQuests = new Set();
+  for (const c of [...eq.checks, ...ob.checks]) {
+    if (c.status === 'met') continue;
+    if (c.kind === 'skill') {
+      const prev = missingSkills.get(c.skill);
+      if (!prev || c.req > prev) missingSkills.set(c.skill, c.req);
+    } else if (c.kind === 'quest') {
+      missingQuests.add(c.label);
+    } else if (c.kind === 'combat') {
+      missingSkills.set('Combat', Math.max(missingSkills.get('Combat') || 0, c.req));
+    }
+  }
+  const missingLabels = [
+    ...[...missingSkills.entries()].map(([skill, req]) => `${req} ${skill}`),
+    ...missingQuests,
+  ];
+
+  const totalMissing = eq.missing + ob.missing;
+  const totalClose = eq.close + ob.close;
+
+  let status = 'locked';
+  let statusText = missingLabels.length ? `Needs ${missingLabels.slice(0, 2).join(', ')}${missingLabels.length > 2 ? ` +${missingLabels.length - 2}` : ''}` : 'Locked';
+
+  if (owned) {
+    status = 'owned';
+    if (!eq.allMet) {
+      statusText = viaClog ? 'In CLog (under stats)' : 'Owned (under stats)';
+    } else {
+      statusText = viaClog ? 'Owned (CLog)' : 'Owned';
+    }
+  } else if (eq.allMet && ob.allMet) {
+    status = 'obtainable';
+    statusText = 'Obtainable now';
+  } else if (totalMissing === 0 && totalClose > 0) {
+    status = 'close';
+    statusText = 'Close (within 5 lvls)';
+  } else if (missingLabels.length === 1 && missingQuests.size === 1) {
+    status = 'close';
+    statusText = 'Needs 1 quest';
+  }
+
+  return {
+    owned,
+    viaClog,
+    canEquip: eq.allMet,
+    canObtain: ob.allMet,
+    equipChecks: eq.checks,
+    obtainChecks: ob.checks,
+    missingLabels,
+    status,
+    statusText,
+  };
+}
+
+function evaluateSlot(styleKey, slotId) {
+  const style = GEAR_DATA[styleKey] || GEAR_DATA.melee;
+  const rawTiers = style.slots[slotId] || [];
+  const tiers = rawTiers.map((item, idx) => ({ item, idx, ev: evaluateGearItem(item) }));
+
+  let bestOwned = null;
+  let bestObtainable = null;
+  for (const t of tiers) {
+    if (t.ev.owned && (t.ev.canEquip || !bestOwned)) bestOwned = t;
+    if (t.ev.owned || t.ev.status === 'obtainable') bestObtainable = t;
+  }
+
+  let current = null;
+  let next = null;
+  if (bestOwned) {
+    current = bestOwned;
+    if (bestObtainable && bestObtainable.idx > bestOwned.idx) {
+      next = bestObtainable;
+    } else {
+      next = tiers[bestOwned.idx + 1] || null;
+    }
+  } else if (bestObtainable) {
+    current = bestObtainable;
+    next = tiers[bestObtainable.idx + 1] || null;
+  } else {
+    current = null;
+    next = tiers[0] || null;
+  }
+
+  return {
+    slot: GEAR_SLOTS.find((s) => s.id === slotId) || { id: slotId, label: slotId },
+    tiers,
+    current,
+    next,
+    bestOwned,
+    bestObtainable,
+  };
+}
+
+function toggleGearOwned(itemId) {
+  state.ownedGear = state.ownedGear || {};
+  let found = null;
+  for (const style of Object.values(GEAR_DATA)) {
+    for (const items of Object.values(style.slots)) {
+      const hit = items.find((it) => it.id === itemId);
+      if (hit) {
+        found = hit;
+        break;
+      }
+    }
+    if (found) break;
+  }
+  if (!found) return;
+  const cur = isGearOwned(found);
+  if (cur.owned) {
+    if (cur.viaClog) state.ownedGear[itemId] = false;
+    else delete state.ownedGear[itemId];
+  } else {
+    state.ownedGear[itemId] = true;
+  }
+  saveState();
+  render();
+}
+
 function getPhaseStats(phaseId) {
   const items = wikiGuide.steps.filter((s) => s.phase === phaseId);
   const done = items.filter((s) => isStepDone(s) || state.skippedSteps[s.id]).length;
@@ -402,12 +588,15 @@ async function handleAccountSync(rsnInput, modeInput) {
       state.completedMilestones = {};
       state.skippedMilestones = {};
       state.upkeepDone = {};
+      state.ownedGear = {};
+      state.collectionLog = {};
       state.bossKc = {};
     }
 
-    // Apply RuneProfile quests & achievement diaries if synced
+    // Apply RuneProfile quests, achievement diaries, & collection log if synced
     let questsImported = 0;
     let diariesImported = 0;
+    let clogImported = 0;
     if (res.questsSynced) {
       state.completedQuests = {};
       state.inProgressQuests = {};
@@ -429,6 +618,13 @@ async function handleAccountSync(rsnInput, modeInput) {
           }
         }
       }
+      if (Array.isArray(res.collectionLog)) {
+        state.collectionLog = {};
+        for (const itemName of res.collectionLog) {
+          state.collectionLog[String(itemName).toLowerCase()] = true;
+          clogImported++;
+        }
+      }
     }
 
     if (Object.keys(res.bossKc).length > 0) {
@@ -440,6 +636,7 @@ async function handleAccountSync(rsnInput, modeInput) {
     const parts = [];
     if (questsImported > 0) parts.push(`${questsImported} quests`);
     if (diariesImported > 0) parts.push(`${diariesImported} diary tiers`);
+    if (clogImported > 0) parts.push(`${clogImported} CLog items`);
     const extra = parts.length ? ` (${parts.join(', ')} synced)` : '';
     const noteText = !res.questsSynced && res.notes.length ? ` — ${res.notes[0]}` : '';
     setNotice(res.questsSynced ? 'ok' : 'info', `Synced ${res.rsn} from ${res.sources.join(' and ')}${extra}${noteText}`);
@@ -591,6 +788,8 @@ function applyPreset(preset) {
     state.completedMilestones = {};
     state.skippedMilestones = {};
     state.upkeepDone = {};
+    state.ownedGear = {};
+    state.collectionLog = {};
     state.bossKc = {};
     state.questPhase = 1;
     state.lastSyncLabel = 'Fresh ironman preset';
@@ -611,6 +810,8 @@ function applyPreset(preset) {
     state.completedMilestones = { wintertodt: true, tempoross: true, scurrius: true, 'crazy-arch': true };
     state.skippedMilestones = {};
     state.upkeepDone = {};
+    state.ownedGear = {};
+    state.collectionLog = {};
     state.bossKc = { wintertodt: 142, tempoross: 64, scurrius: 38, barrows: 19, lunar_chests: 4 };
     state.questPhase = 3;
     state.lastSyncLabel = 'Mid-game example preset';
@@ -645,8 +846,9 @@ function renderSidebar() {
   const navItems = [
     { id: 'next', label: 'Next up', icon: ICONS.compass, count: null },
     { id: 'quests', label: 'Quest path', icon: ICONS.scroll, count: remainingSteps },
+    { id: 'gear', label: 'Gear', icon: ICONS.sword, count: null },
     { id: 'minigames', label: 'Minigames', icon: ICONS.flame, count: readyMinigames },
-    { id: 'bosses', label: 'Bosses and gear', icon: ICONS.shield, count: readyBosses },
+    { id: 'bosses', label: 'Bosses', icon: ICONS.shield, count: readyBosses },
     { id: 'skills', label: 'Skills and sync', icon: ICONS.grid, count: total },
   ];
 
@@ -1068,6 +1270,191 @@ function renderQuestsView() {
   `;
 }
 
+const PAPERDOLL_POS = {
+  head: 'grid-column:2;grid-row:1;',
+  cape: 'grid-column:1;grid-row:2;',
+  neck: 'grid-column:2;grid-row:2;',
+  ammo: 'grid-column:3;grid-row:2;',
+  weapon: 'grid-column:1;grid-row:3;',
+  body: 'grid-column:2;grid-row:3;',
+  offhand: 'grid-column:3;grid-row:3;',
+  legs: 'grid-column:2;grid-row:4;',
+  hands: 'grid-column:1;grid-row:5;',
+  feet: 'grid-column:2;grid-row:5;',
+  ring: 'grid-column:3;grid-row:5;',
+};
+
+const GEAR_LIST_ORDER = ['weapon', 'offhand', 'head', 'body', 'legs', 'neck', 'cape', 'hands', 'feet', 'ring', 'ammo'];
+
+function renderGearView() {
+  const styleKey = GEAR_DATA[state.gearStyle] ? state.gearStyle : 'melee';
+  const style = GEAR_DATA[styleKey];
+  const slotEvals = {};
+  for (const s of GEAR_SLOTS) {
+    slotEvals[s.id] = evaluateSlot(styleKey, s.id);
+  }
+
+  const ownedCount = GEAR_SLOTS.filter((s) => slotEvals[s.id].bestOwned).length;
+  const readyCount = GEAR_SLOTS.filter((s) => slotEvals[s.id].current).length;
+  const clogCount = Object.keys(state.collectionLog || {}).length;
+
+  const styleStats = styleKey === 'melee'
+    ? `Atk ${state.skills.Attack || 1} · Str ${state.skills.Strength || 1} · Def ${state.skills.Defence || 1}`
+    : styleKey === 'ranged'
+      ? `Rng ${state.skills.Ranged || 1} · Def ${state.skills.Defence || 1}`
+      : `Mag ${state.skills.Magic || 1} · Def ${state.skills.Defence || 1} · Pray ${state.skills.Prayer || 1}`;
+
+  const styleMeta = [
+    ['melee', 'Melee', 'Attack'],
+    ['ranged', 'Ranged', 'Ranged'],
+    ['magic', 'Magic', 'Magic'],
+  ];
+
+  const paperdollHtml = GEAR_SLOTS.map((slot) => {
+    const info = slotEvals[slot.id];
+    const display = info.current || info.next;
+    const isOwned = Boolean(info.current?.ev.owned);
+    const isObtainable = Boolean(info.current && !isOwned);
+    const dotClass = isOwned ? 'dot-green' : isObtainable ? 'dot-yellow' : 'dot-red';
+    const titleAttr = display
+      ? `${slot.label}: ${display.item.name} (${display.ev.statusText})`
+      : slot.label;
+
+    return `
+      <button
+        class="osrs-slot equip-slot ${isOwned ? 'is-owned' : ''}"
+        style="${PAPERDOLL_POS[slot.id] || ''}"
+        data-open-drawer="gear:${styleKey}:${slot.id}"
+        title="${escapeHtml(titleAttr)}"
+      >
+        <span class="dot ${dotClass} equip-slot-dot"></span>
+        ${display
+          ? `<div style="${!info.current ? 'opacity:0.45;' : ''}">${renderSprite(wikiIconUrl(display.item.icon), 'osrs-sprite-lg', display.item.name)}</div>`
+          : '<span class="equip-slot-empty">—</span>'}
+        <span class="equip-slot-label">${escapeHtml(slot.id === 'ammo' ? 'Ammo' : slot.label)}</span>
+        <span class="equip-slot-item" style="${!info.current ? 'color:var(--text-muted);' : ''}">
+          ${display ? escapeHtml(display.item.name.split(' / ')[0]) : 'None'}
+        </span>
+      </button>
+    `;
+  }).join('');
+
+  const listRowsHtml = GEAR_LIST_ORDER.map((slotId) => {
+    const info = slotEvals[slotId];
+    const { slot, current, next } = info;
+    const iconItem = current?.item || next?.item;
+
+    let curStatusHtml = '<span class="status-label locked"><span class="dot dot-red"></span><span>No milestone unlocked yet</span></span>';
+    if (current) {
+      const isOwned = current.ev.owned;
+      const cls = isOwned ? 'done' : 'close';
+      const dot = isOwned ? 'dot-green' : 'dot-yellow';
+      curStatusHtml = `<span class="status-label ${cls}"><span class="dot ${dot}"></span><span>${escapeHtml(current.ev.statusText)}</span></span>`;
+    }
+
+    let nextHtml = `
+      <span class="gear-slot-kicker">Next upgrade</span>
+      <span class="status-label done"><span class="dot dot-green"></span><span>Top tier on ladder</span></span>
+    `;
+    if (next) {
+      const nextReady = next.ev.status === 'obtainable';
+      const nextClose = next.ev.status === 'close';
+      const nextSub = nextReady
+        ? '<span class="status-label ready"><span class="dot dot-green"></span><span>Obtainable now</span></span>'
+        : `<span class="gear-item-meta tabular" style="${nextClose ? 'color:var(--osrs-yellow);' : ''}">${escapeHtml(next.ev.missingLabels.length ? `Needs ${next.ev.missingLabels.slice(0, 3).join(', ')}${next.ev.missingLabels.length > 3 ? ` +${next.ev.missingLabels.length - 3}` : ''}` : next.ev.statusText)}</span>`;
+
+      nextHtml = `
+        <span class="gear-slot-kicker">${current ? 'Next upgrade' : 'First target'}</span>
+        <div class="gear-item-name">
+          <span>${escapeHtml(next.item.name)}</span>
+          ${next.item.role ? `<span class="meta-chip">${escapeHtml(next.item.role)}</span>` : ''}
+        </div>
+        ${nextSub}
+      `;
+    }
+
+    return `
+      <div class="gear-row" data-open-drawer="gear:${styleKey}:${slotId}">
+        <div class="osrs-slot osrs-icon-slot">
+          ${iconItem ? renderSprite(wikiIconUrl(iconItem.icon), 'osrs-sprite', iconItem.name) : ''}
+        </div>
+        <div class="gear-row-cur">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span class="gear-slot-kicker">${escapeHtml(slot.label)}</span>
+            ${curStatusHtml}
+          </div>
+          ${current ? `
+            <div class="gear-item-name">
+              <span>${escapeHtml(current.item.name)}</span>
+              ${current.item.role ? `<span class="meta-chip">${escapeHtml(current.item.role)}</span>` : ''}
+            </div>
+            <div class="gear-item-meta">${escapeHtml(current.item.nuance)}</div>
+          ` : `
+            <div class="gear-item-name" style="color:var(--text-muted);">Starter shop or quest gear</div>
+            <div class="gear-item-meta">Click to view the full ${escapeHtml(slot.label.toLowerCase())} ladder and Ironman shortcuts.</div>
+          `}
+        </div>
+        <div class="gear-row-next">
+          ${nextHtml}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <header class="page-header">
+      <div>
+        <h1 class="page-title">Ironman gear progression</h1>
+        <p class="page-desc">
+          Best realistically obtainable ${escapeHtml(style.label)} setup for ${escapeHtml(state.rsn || 'your ironman')}, separating equip levels from real Ironman obtainability. Click any slot for the full upgrade ladder.
+        </p>
+      </div>
+      <div class="header-actions">
+        <span class="meta-chip tabular">${styleStats}</span>
+        ${clogCount > 0 ? `<span class="meta-chip tabular" style="color:var(--status-green);">${clogCount} CLog items synced</span>` : ''}
+      </div>
+    </header>
+
+    ${renderNotice()}
+
+    <div class="filter-bar">
+      ${styleMeta.map(([key, lbl, skillIcon]) => `
+        <button class="btn btn-sm ${styleKey === key ? 'btn-primary' : ''}" data-gear-style="${key}">
+          ${renderSprite(skillIconUrl(skillIcon), 'osrs-sprite-sm', '')}
+          <span>${lbl}</span>
+        </button>
+      `).join('')}
+      <span class="section-sub tabular" style="margin-left:auto;">${ownedCount}/11 owned · ${readyCount}/11 unlocked for stats</span>
+    </div>
+
+    <div class="osrs-parchment section" style="margin-bottom:16px;">
+      <strong>${escapeHtml(style.label)} priorities:</strong> ${escapeHtml(style.summary)}
+      <div style="margin-top:6px;"><strong>Slayer task override:</strong> ${escapeHtml(style.slayerNote)}</div>
+    </div>
+
+    <div class="gear-layout">
+      <div class="osrs-window equip-panel">
+        <div class="section-head" style="margin-bottom:0;">
+          <h2 class="section-title">${escapeHtml(style.label)} equipment</h2>
+          <span class="section-sub">Click a slot</span>
+        </div>
+        <div class="equip-grid">
+          ${paperdollHtml}
+        </div>
+        <div class="equip-legend">
+          <span class="equip-legend-item"><span class="dot dot-green"></span><span>Owned</span></span>
+          <span class="equip-legend-item"><span class="dot dot-yellow"></span><span>Obtainable now</span></span>
+          <span class="equip-legend-item"><span class="dot dot-red"></span><span>Locked target</span></span>
+        </div>
+      </div>
+
+      <div class="osrs-window list-window">
+        ${listRowsHtml}
+      </div>
+    </div>
+  `;
+}
+
 function renderMinigamesView() {
   const items = MINIGAMES.filter((m) => {
     const ev = evaluateMilestone(m);
@@ -1154,7 +1541,7 @@ function renderSkillsView() {
     <header class="page-header">
       <div>
         <h1 class="page-title">Skills and account sync</h1>
-        <p class="page-desc">Sync quests, diaries, and skills from RuneProfile, plus Hiscores levels and boss KC from Wise Old Man, or edit any skill directly below.</p>
+        <p class="page-desc">Sync quests, diaries, skills, and Collection Log drops from RuneProfile, plus Hiscores levels and boss KC from Wise Old Man, or edit any skill directly below.</p>
       </div>
       <div class="header-actions">
         <button class="btn btn-sm" data-preset="fresh">Reset fresh iron</button>
@@ -1181,7 +1568,7 @@ function renderSkillsView() {
           <span class="section-sub" style="margin-left:auto;">${escapeHtml(state.lastSyncLabel)}</span>
         </form>
         <div style="font-size:12px;color:var(--text-muted);margin-top:10px;line-height:1.5;">
-          <strong>Auto-syncing quests:</strong> To auto-sync completed quests and achievement diaries here, install the free <a href="https://runeprofile.com/" target="_blank" rel="noopener noreferrer">RuneProfile</a> plugin from the RuneLite Plugin Hub and log in once — or click any quest in <em>Quest path</em> to mark all steps up to it complete in one click.
+          <strong>Auto-syncing quests &amp; gear:</strong> Install the free <a href="https://runeprofile.com/" target="_blank" rel="noopener noreferrer">RuneProfile</a> plugin from the RuneLite Plugin Hub and log in once to auto-sync quests, diaries, and Collection Log drops — or click any quest in <em>Quest path</em> to mark all steps up to it complete in one click.
         </div>
       </div>
     </section>
@@ -1377,6 +1764,96 @@ function renderDrawer() {
         ${item.order > 1 ? `<button class="btn btn-ghost" data-mark-up-to="${item.order}">Mark all up to #${item.order} complete</button>` : ''}
       </div>
     `;
+  } else if (type === 'gear') {
+    const [styleKey, slotId] = String(id || '').split(':');
+    const style = GEAR_DATA[styleKey];
+    if (!style || !style.slots[slotId]) return '';
+    const info = evaluateSlot(styleKey, slotId);
+    const headerIcon = info.current?.item.icon || info.next?.item.icon || null;
+    item = {
+      name: `${style.label} — ${info.slot.label}`,
+      category: `Ironman upgrade ladder · ${info.tiers.length} tiers`,
+      icon: headerIcon,
+    };
+    bodyHtml = `
+      ${slotId === 'head' ? `
+        <div class="osrs-parchment">
+          <strong>Slayer task override:</strong> ${escapeHtml(style.slayerNote)}
+        </div>
+      ` : ''}
+
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        ${info.tiers.map((t) => {
+          const isCurrent = info.current?.item.id === t.item.id;
+          const dotClass = t.ev.status === 'owned' ? 'dot-green'
+            : t.ev.status === 'obtainable' ? 'dot-green'
+            : t.ev.status === 'close' ? 'dot-yellow'
+            : 'dot-red';
+          const statusCls = t.ev.status === 'owned' ? 'done'
+            : t.ev.status === 'obtainable' ? 'ready'
+            : t.ev.status === 'close' ? 'close'
+            : 'locked';
+          const itemWiki = `https://oldschool.runescape.wiki/w/${t.item.wikiTitle}`;
+
+          return `
+            <div class="osrs-slot gear-tier-card ${isCurrent ? 'is-best' : ''}">
+              <div class="gear-tier-head">
+                <div class="gear-tier-title">
+                  <div class="osrs-slot osrs-icon-slot">
+                    ${renderSprite(wikiIconUrl(t.item.icon), 'osrs-sprite', t.item.name)}
+                  </div>
+                  <div style="min-width:0;">
+                    <div class="gear-item-name">
+                      <span>${escapeHtml(t.item.name)}</span>
+                      ${t.item.role ? `<span class="meta-chip">${escapeHtml(t.item.role)}</span>` : ''}
+                    </div>
+                    <span class="status-label ${statusCls}" style="margin-top:2px;">
+                      <span class="dot ${dotClass}"></span>
+                      <span>${escapeHtml(t.ev.statusText)}${isCurrent && !t.ev.owned ? ' · Best for stats' : ''}</span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="gear-req-row">
+                <span class="gear-req-label">Equip requirements</span>
+                <div class="req-list">
+                  ${t.ev.equipChecks.length
+                    ? t.ev.equipChecks.map((c) => `<span class="req-pill ${c.status} tabular">${escapeHtml(c.label)}</span>`).join('')
+                    : '<span class="req-pill met">No equip reqs</span>'}
+                </div>
+              </div>
+
+              <div class="gear-req-row">
+                <span class="gear-req-label">Ironman obtainability</span>
+                <div class="req-list">
+                  ${t.ev.obtainChecks.length
+                    ? t.ev.obtainChecks.map((c) => `<span class="req-pill ${c.status} tabular">${escapeHtml(c.label)}</span>`).join('')
+                    : '<span class="req-pill met">Shop or early drop</span>'}
+                </div>
+              </div>
+
+              <div style="font-size:12px;color:var(--text-primary);line-height:1.5;">
+                <strong>How to get:</strong> ${escapeHtml(t.item.source)}
+              </div>
+              <div style="font-size:12px;color:var(--text-secondary);line-height:1.5;">
+                <strong>Tip:</strong> ${escapeHtml(t.item.nuance)}
+              </div>
+
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:4px;">
+                <button class="btn btn-sm ${t.ev.owned ? '' : 'btn-primary'}" data-toggle-gear-owned="${t.item.id}">
+                  ${t.ev.owned ? 'Remove owned' : 'Mark owned'}
+                </button>
+                <a class="btn btn-sm btn-ghost" href="${escapeHtml(itemWiki)}" target="_blank" rel="noopener noreferrer">
+                  <span>Wiki</span>
+                  ${ICONS.external}
+                </a>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
   }
 
   const cached = wikiTitle ? wikiSummaryCache.get(wikiTitle) : null;
@@ -1402,9 +1879,16 @@ function renderDrawer() {
     <div class="drawer-backdrop open" id="drawer-backdrop">
       <aside class="osrs-window drawer" role="dialog" aria-label="${escapeHtml(item.name || item.title)}">
         <div class="drawer-head">
-          <div>
-            <h2 class="drawer-title">${escapeHtml(item.name || item.title)}</h2>
-            <div class="milestone-sub">${type === 'quest' ? 'Optimal ironman quest guide' : escapeHtml(item.category || item.tier)}</div>
+          <div class="milestone-head-left" style="align-items:center;">
+            ${item.icon ? `
+              <div class="osrs-slot osrs-icon-slot">
+                ${renderSprite(wikiIconUrl(item.icon), 'osrs-sprite', item.name || item.title)}
+              </div>
+            ` : ''}
+            <div style="min-width:0;">
+              <h2 class="drawer-title">${escapeHtml(item.name || item.title)}</h2>
+              <div class="milestone-sub">${type === 'quest' ? 'Optimal ironman quest guide' : escapeHtml(item.category || item.tier)}</div>
+            </div>
           </div>
           <button class="btn btn-sm btn-ghost" id="btn-close-drawer" aria-label="Close panel">${ICONS.x}</button>
         </div>
@@ -1440,6 +1924,7 @@ function render() {
   let mainHtml = '';
   if (state.tab === 'next') mainHtml = renderNextUpView();
   else if (state.tab === 'quests') mainHtml = renderQuestsView();
+  else if (state.tab === 'gear') mainHtml = renderGearView();
   else if (state.tab === 'minigames') mainHtml = renderMinigamesView();
   else if (state.tab === 'bosses') mainHtml = renderBossesView();
   else if (state.tab === 'skills') mainHtml = renderSkillsView();
@@ -1509,8 +1994,24 @@ function bindEvents() {
 
   document.querySelectorAll('[data-open-drawer]').forEach((el) => {
     el.addEventListener('click', () => {
-      const [type, id] = el.getAttribute('data-open-drawer').split(':');
-      openDrawer(type, id);
+      const raw = el.getAttribute('data-open-drawer') || '';
+      const idx = raw.indexOf(':');
+      if (idx === -1) return;
+      openDrawer(raw.slice(0, idx), raw.slice(idx + 1));
+    });
+  });
+
+  document.querySelectorAll('[data-gear-style]').forEach((el) => {
+    el.addEventListener('click', () => {
+      state.gearStyle = el.getAttribute('data-gear-style');
+      saveState();
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-toggle-gear-owned]').forEach((el) => {
+    el.addEventListener('click', () => {
+      toggleGearOwned(el.getAttribute('data-toggle-gear-owned'));
     });
   });
 
