@@ -299,12 +299,16 @@ function evaluateMilestone(item) {
   // Evaluate comfortable combat recommendations separately for bosses
   const combatChecks = [];
   let recGaps = 0;
+  let maxRecGap = 0;
   if (item.recommendedCombat) {
     for (const [skill, rec] of Object.entries(item.recommendedCombat)) {
       const cur = state.skills[skill] || 1;
       const diff = rec - cur;
       const status = diff <= 0 ? 'met' : diff <= 5 ? 'close' : 'missing';
-      if (diff > 0) recGaps++;
+      if (diff > 0) {
+        recGaps++;
+        if (diff > maxRecGap) maxRecGap = diff;
+      }
       combatChecks.push({ label: `${rec} ${skill}`, cur, rec, status });
     }
   }
@@ -319,8 +323,8 @@ function evaluateMilestone(item) {
     readinessText = 'Skipped';
   } else if (hardMissing === 0 && hardClose === 0) {
     if (item.recommendedCombat && recGaps > 0) {
-      readiness = 'close';
-      readinessText = 'Unlocked, under stats';
+      readiness = maxRecGap > 15 ? 'locked' : 'close';
+      readinessText = maxRecGap > 15 ? 'Unlocked, under stats' : 'Unlocked, close stats';
     } else {
       readiness = 'ready';
       readinessText = 'Ready now';
@@ -1163,9 +1167,18 @@ function renderMilestoneCard(item, type) {
     : ev.readiness === 'skipped' ? 'dot-muted'
     : 'dot-red';
 
-  const reqPills = ev.checks.slice(0, 5).map((c) => `
-    <span class="req-pill ${c.status} tabular">${escapeHtml(c.label)}</span>
-  `).join('');
+  let reqPills = '';
+  if (ev.checks.length > 0) {
+    reqPills = ev.checks.slice(0, 5).map((c) => `
+      <span class="req-pill ${c.status} tabular">${escapeHtml(c.label)}</span>
+    `).join('');
+  } else if (type === 'boss' && ev.combatChecks.length > 0) {
+    reqPills = `<span class="meta-chip">Rec</span>${ev.combatChecks.slice(0, 4).map((c) => `
+      <span class="req-pill ${c.status} tabular">${escapeHtml(c.label)}</span>
+    `).join('')}`;
+  } else if (type === 'minigame') {
+    reqPills = '<span class="req-pill met">No hard reqs</span>';
+  }
 
   return `
     <div class="osrs-window milestone-card ${ev.done || ev.skipped ? 'is-done' : ''}" data-open-drawer="${type}:${item.id}">
