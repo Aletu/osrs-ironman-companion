@@ -962,16 +962,16 @@ function renderSidebar() {
   const remainingSteps = wikiGuide.steps.filter((s) => !isStepDone(s) && !state.skippedSteps[s.id]).length;
 
   const navItems = [
-    { id: 'next', label: 'Next up', icon: ICONS.compass, count: null },
-    { id: 'quests', label: 'Quest path', icon: ICONS.scroll, count: remainingSteps },
-    { id: 'gear', label: 'Gear', icon: ICONS.sword, count: null },
-    { id: 'minigames', label: 'Minigames', icon: ICONS.flame, count: readyMinigames },
-    { id: 'bosses', label: 'Bosses', icon: ICONS.shield, count: readyBosses },
-    { id: 'skills', label: 'Skills and sync', icon: ICONS.grid, count: total },
+    { id: 'next', label: 'Next up', shortLabel: 'Next', icon: ICONS.compass, count: null },
+    { id: 'quests', label: 'Quest path', shortLabel: 'Quests', icon: ICONS.scroll, count: remainingSteps },
+    { id: 'gear', label: 'Gear', shortLabel: 'Gear', icon: ICONS.sword, count: null },
+    { id: 'minigames', label: 'Minigames', shortLabel: 'Minigames', icon: ICONS.flame, count: readyMinigames },
+    { id: 'bosses', label: 'Bosses', shortLabel: 'Bosses', icon: ICONS.shield, count: readyBosses },
+    { id: 'skills', label: 'Skills and sync', shortLabel: 'Skills', icon: ICONS.grid, count: total },
   ];
 
   const navHtml = navItems.map((n) => `
-    <button class="nav-item ${state.tab === n.id ? 'active' : ''}" data-nav="${n.id}">
+    <button class="nav-item ${state.tab === n.id ? 'active' : ''}" data-nav="${n.id}" ${state.tab === n.id ? 'aria-current="page"' : ''}>
       <span class="nav-icon">${n.icon}</span>
       <span>${n.label}</span>
       ${n.count !== null ? `<span class="nav-count">${n.count}</span>` : ''}
@@ -1027,7 +1027,7 @@ function renderSidebar() {
       </div>
     </aside>
 
-    <div class="mobile-bar">
+    <header class="mobile-bar">
       <div class="mobile-top">
         <div style="display:flex;align-items:center;gap:8px;min-width:0;">
           <div class="brand-mark" style="width:28px;height:28px;">${ICONS.helm}</div>
@@ -1045,14 +1045,16 @@ function renderSidebar() {
           <span>Wiki</span>
         </button>
       </div>
-      <div class="mobile-tabs">
-        ${navItems.map((n) => `
-          <button class="nav-item ${state.tab === n.id ? 'active' : ''}" data-nav="${n.id}">
-            <span>${n.label}</span>
-          </button>
-        `).join('')}
-      </div>
-    </div>
+    </header>
+
+    <nav class="mobile-bottom-nav" aria-label="Mobile navigation">
+      ${navItems.map((n) => `
+        <button class="mobile-nav-btn ${state.tab === n.id ? 'active' : ''}" data-nav="${n.id}" ${state.tab === n.id ? 'aria-current="page"' : ''}>
+          <span class="mobile-nav-icon">${n.icon}</span>
+          <span class="mobile-nav-label">${n.shortLabel}</span>
+        </button>
+      `).join('')}
+    </nav>
   `;
 }
 
@@ -2155,7 +2157,6 @@ function render() {
 
   drawerJustOpened = false;
   document.body.style.overflow = activeDrawer ? 'hidden' : '';
-  document.querySelector('.mobile-tabs .nav-item.active')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
 
   bindEvents();
 }

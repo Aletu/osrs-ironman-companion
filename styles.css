@@ -1408,9 +1408,10 @@ a:hover {
 }
 
 
-/* ── Mobile Navigation Bar ──────────────────────────────────────────────────── */
+/* ── Mobile Navigation Bar & Bottom Stone Tabs ──────────────────────────────── */
 
-.mobile-bar {
+.mobile-bar,
+.mobile-bottom-nav {
   display: none;
 }
 
@@ -1424,15 +1425,13 @@ a:hover {
   }
 
   .mobile-bar {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+    display: block;
     min-width: 0;
     width: 100%;
     max-width: 100%;
-    background-color: #262320;
+    background-color: #24211E;
     border-bottom: 2px solid var(--osrs-stone-shadow);
-    padding: 12px 16px;
+    padding: 10px 14px;
     position: sticky;
     top: 0;
     z-index: 20;
@@ -1446,30 +1445,82 @@ a:hover {
     min-width: 0;
   }
 
-  .mobile-tabs {
-    display: flex;
-    gap: 6px;
+  .mobile-bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 3px;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 25;
+    width: 100%;
     max-width: 100%;
-    overflow-x: auto;
-    white-space: nowrap;
-    padding-bottom: 2px;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
+    background-color: #23201D;
+    border-top: 2px solid var(--osrs-stone-highlight);
+    box-shadow: 0 -2px 0 var(--osrs-black);
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px));
   }
 
-  .mobile-tabs::-webkit-scrollbar {
-    display: none;
+  .mobile-nav-btn {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-width: 0;
+    min-height: 52px;
+    padding: 6px 2px 5px;
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 2px;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: background-color 120ms ease, color 120ms ease;
+    -webkit-tap-highlight-color: transparent;
   }
 
-  .mobile-tabs .nav-item {
-    width: auto;
-    height: 32px;
-    padding: 0 10px;
+  .mobile-nav-btn:hover {
+    color: var(--text-primary);
+    background-color: rgba(242, 236, 225, 0.05);
+  }
+
+  .mobile-nav-btn.active {
+    background-color: var(--osrs-stone);
+    color: var(--osrs-yellow);
+    border-top: 2px solid var(--osrs-yellow);
+    border-left: 1px solid var(--osrs-stone-highlight);
+    border-right: 1px solid var(--osrs-stone-shadow);
+    border-bottom: 1px solid var(--osrs-stone-shadow);
+  }
+
+  .mobile-nav-icon {
+    width: 18px;
+    height: 18px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     flex-shrink: 0;
   }
 
+  .mobile-nav-label {
+    font-size: 10.5px;
+    font-weight: 500;
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mobile-nav-btn.active .mobile-nav-label {
+    font-weight: 600;
+  }
+
   .main {
-    padding: 16px 14px 40px;
+    padding: 16px 14px calc(84px + env(safe-area-inset-bottom, 0px));
     max-width: 100%;
   }
 
@@ -1595,6 +1646,24 @@ a:hover {
 
   .hero-step-title {
     font-size: 18px;
+  }
+}
+
+@media (max-width: 400px) {
+  .mobile-bottom-nav {
+    gap: 1px;
+    padding-left: 2px;
+    padding-right: 2px;
+  }
+
+  .mobile-nav-btn {
+    padding-left: 1px;
+    padding-right: 1px;
+  }
+
+  .mobile-nav-label {
+    font-size: 9.5px;
+    letter-spacing: -0.02em;
   }
 }
 
