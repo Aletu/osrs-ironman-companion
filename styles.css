@@ -5,39 +5,39 @@
  */
 
 :root {
-  /* osrs.design exact tokens */
+  /* osrs.design stone palette refined for WCAG AA contrast */
   --osrs-yellow: #FFCF3F;
   --osrs-gold: #E6A519;
   --osrs-brown: #694D23;
-  --osrs-dark-brown: #382D1A;
+  --osrs-dark-brown: #342A18;
   --osrs-black: #0F0F0F;
-  --osrs-background: #2E2C29;
+  --osrs-background: #2A2724;
   --osrs-border: #474745;
   --osrs-panel: #46433A;
   --osrs-stone: #3E3530;
   --osrs-stone-highlight: #6B5840;
   --osrs-stone-shadow: #1C1612;
-  --osrs-chat-stone: #C4B48C;
-  --osrs-chat-ink: #1E1710;
+  --osrs-chat-stone: #C7B892;
+  --osrs-chat-ink: #1C150E;
 
-  /* 3 quiet text roles on stone */
+  /* 3 quiet text roles on stone (muted >= 4.6:1 on stone & dark-brown) */
   --text-primary: #F2ECE1;
-  --text-secondary: #C5BCB0;
-  --text-muted: #988F82;
+  --text-secondary: #CEC4B7;
+  --text-muted: #B0A596;
 
   /* Toned semantic status colors inside the OSRS palette */
   --status-green: #69D169;
   --status-yellow: #FFCF3F;
-  --status-red: #E06363;
-  --status-blue: #6BB8E8;
+  --status-red: #E56B6B;
+  --status-blue: #70BCEB;
 
   /* Quiet hairline borders */
   --hairline: rgba(242, 236, 225, 0.09);
-  --hairline-strong: rgba(242, 236, 225, 0.16);
+  --hairline-strong: rgba(242, 236, 225, 0.17);
 
-  /* Typography */
-  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  /* Deliberate two-family typography: carved display + legible UI sans */
+  --font-display: "Cinzel", Georgia, "Times New Roman", serif;
+  --font-ui: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 *, *::before, *::after {
@@ -72,9 +72,36 @@ a:hover {
   text-decoration: underline;
 }
 
+:focus-visible {
+  outline: 2px solid var(--osrs-yellow);
+  outline-offset: 2px;
+}
+
 .tabular {
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+/* Clean inline metadata pairs without middle-dot clutter */
+.meta-inline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.meta-inline > span + span {
+  position: relative;
+}
+
+.meta-inline > span + span::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 50%;
+  width: 1px;
+  height: 10px;
+  transform: translateY(-50%);
+  background-color: var(--hairline-strong);
 }
 
 /* ── Signature OSRS Beveled Surfaces ────────────────────────────────────────── */
@@ -117,6 +144,12 @@ a:hover {
   outline: 1px solid var(--osrs-black);
   border-radius: 2px;
   padding: 12px 16px;
+}
+
+.osrs-parchment p,
+.osrs-parchment li,
+.osrs-parchment > div {
+  max-width: 68ch;
 }
 
 .osrs-parchment strong {
@@ -302,8 +335,10 @@ a:hover {
 }
 
 .brand-title {
+  font-family: var(--font-display);
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: 0.01em;
   color: var(--text-primary);
   line-height: 1.2;
 }
@@ -318,13 +353,6 @@ a:hover {
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-
-.nav-section-label {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-muted);
-  padding: 0 8px 4px;
 }
 
 .nav-item {
@@ -370,9 +398,9 @@ a:hover {
 
 .nav-count {
   margin-left: auto;
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 12px;
+  font-weight: 500;
   color: var(--text-muted);
 }
 
@@ -474,16 +502,19 @@ a:hover {
 
 .page-title {
   margin: 0;
-  font-size: 22px;
-  font-weight: 600;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.2;
   color: var(--text-primary);
-  letter-spacing: -0.01em;
+  letter-spacing: 0.01em;
 }
 
 .page-desc {
-  margin: 4px 0 0;
+  margin: 6px 0 0;
   font-size: 13px;
   color: var(--text-secondary);
+  max-width: 68ch;
 }
 
 .header-actions {
@@ -899,11 +930,11 @@ a:hover {
   height: 26px;
   text-align: center;
   padding: 0 4px;
-  background-color: #261E12;
+  background-color: #231B10;
   color: var(--osrs-yellow);
   border: 1px solid var(--osrs-stone-highlight);
   border-radius: 2px;
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 13px;
   font-weight: 600;
   appearance: textfield;
@@ -964,6 +995,16 @@ a:hover {
 
 /* ── Detail Drawer ──────────────────────────────────────────────────────────── */
 
+@keyframes backdropFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes drawerSlideIn {
+  from { transform: translateX(24px); opacity: 0.7; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
 .drawer-backdrop {
   position: fixed;
   inset: 0;
@@ -975,6 +1016,10 @@ a:hover {
 
 .drawer-backdrop.open {
   display: flex;
+}
+
+.drawer-backdrop.open.is-entering {
+  animation: backdropFadeIn 150ms ease-out;
 }
 
 .drawer {
@@ -992,6 +1037,10 @@ a:hover {
   border-bottom: none;
 }
 
+.drawer-backdrop.is-entering .drawer {
+  animation: drawerSlideIn 170ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .drawer-head {
   position: sticky;
   top: 0;
@@ -1007,8 +1056,10 @@ a:hover {
 
 .drawer-title {
   margin: 0;
-  font-size: 18px;
-  font-weight: 600;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.25;
   color: var(--osrs-yellow);
 }
 
@@ -1283,6 +1334,79 @@ a:hover {
   color: var(--text-muted);
 }
 
+.gear-guidance {
+  padding: 10px 14px;
+  font-size: 13px;
+  line-height: 1.45;
+  margin-bottom: 16px;
+}
+
+.gear-guidance-slayer {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(28, 21, 14, 0.18);
+  font-size: 12px;
+}
+
+/* ── Next Up Active Step Hero ───────────────────────────────────────────────── */
+
+.hero-step {
+  padding: 20px 22px;
+  border-left: 3px solid var(--osrs-yellow);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.hero-step-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.hero-step-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--osrs-yellow);
+}
+
+.hero-step-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.hero-step-title:hover {
+  color: var(--osrs-yellow);
+}
+
+.hero-step-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.hero-step-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+}
+
 
 /* ── Mobile Navigation Bar ──────────────────────────────────────────────────── */
 
@@ -1463,6 +1587,23 @@ a:hover {
   .equip-slot {
     padding: 8px 4px;
     min-height: 76px;
+  }
+
+  .hero-step {
+    padding: 16px 14px;
+  }
+
+  .hero-step-title {
+    font-size: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

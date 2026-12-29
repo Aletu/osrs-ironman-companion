@@ -151,6 +151,7 @@ let pendingSyncRsn = null;
 const expandedSteps = new Set();
 const wikiSummaryCache = new Map();
 let activeDrawer = null; // { type: 'minigame' | 'boss' | 'quest' | 'gear', id: string }
+let drawerJustOpened = false;
 
 function saveState() {
   try {
@@ -324,7 +325,7 @@ function evaluateMilestone(item) {
   } else if (hardMissing === 0 && hardClose === 0) {
     if (item.recommendedCombat && recGaps > 0) {
       readiness = maxRecGap > 15 ? 'locked' : 'close';
-      readinessText = maxRecGap > 15 ? 'Unlocked, under stats' : 'Unlocked, close stats';
+      readinessText = maxRecGap > 15 ? 'Below rec. stats' : 'Almost ready';
     } else {
       readiness = 'ready';
       readinessText = 'Ready now';
@@ -427,9 +428,9 @@ function evaluateGearItem(item) {
   if (owned) {
     status = 'owned';
     if (!eq.allMet) {
-      statusText = viaClog ? 'In CLog (under stats)' : 'Owned (under stats)';
+      statusText = viaClog ? 'In log (under stats)' : 'Owned (under stats)';
     } else {
-      statusText = viaClog ? 'Owned (CLog)' : 'Owned';
+      statusText = viaClog ? 'In log' : 'Owned';
     }
   } else if (eq.allMet && ob.allMet) {
     status = 'obtainable';
@@ -718,7 +719,7 @@ async function handleAccountSync(rsnInput, modeInput) {
       if (newClogNames.length > 0) {
         const n = newClogNames.length;
         const detail = n === 1 ? ` (${newClogNames[0]})` : '';
-        changeParts.push(`${n} new CLog item${n > 1 ? 's' : ''}${detail}`);
+        changeParts.push(`${n} new Collection Log item${n > 1 ? 's' : ''}${detail}`);
       }
 
       const skillDiffs = [];
@@ -741,7 +742,7 @@ async function handleAccountSync(rsnInput, modeInput) {
       }
 
       if (changeParts.length === 0) {
-        setNotice('info', `${res.rsn} is already up to date — no new skill, quest, or CLog changes${noteText}`);
+        setNotice('info', `${res.rsn} is already up to date — no new skill, quest, or Collection Log changes${noteText}`);
       } else {
         setNotice('ok', `Updated ${res.rsn}: ${changeParts.join(' · ')}`);
       }
@@ -749,7 +750,7 @@ async function handleAccountSync(rsnInput, modeInput) {
       const parts = [];
       if (questsImported > 0) parts.push(`${questsImported} quest${questsImported === 1 ? '' : 's'}`);
       if (diariesImported > 0) parts.push(`${diariesImported} diary tier${diariesImported === 1 ? '' : 's'}`);
-      if (clogImported > 0) parts.push(`${clogImported} CLog item${clogImported === 1 ? '' : 's'}`);
+      if (clogImported > 0) parts.push(`${clogImported} Collection Log item${clogImported === 1 ? '' : 's'}`);
       const extra = parts.length ? ` (${parts.join(', ')} synced)` : '';
       setNotice(res.questsSynced ? 'ok' : 'info', `Synced ${res.rsn} from ${res.sources.join(' and ')}${extra}${noteText}`);
     }
@@ -786,6 +787,7 @@ function markStepsUpTo(maxOrder) {
 }
 
 async function openDrawer(type, id) {
+  drawerJustOpened = true;
   activeDrawer = { type, id };
   render();
 
@@ -987,13 +989,12 @@ function renderSidebar() {
       </div>
 
       <nav class="nav-group" aria-label="Main navigation">
-        <div class="nav-section-label">Planner</div>
         ${navHtml}
       </nav>
 
       <div class="osrs-window account-box">
         <div class="account-header">
-          <span class="account-name">${escapeHtml(state.rsn || 'Fresh ironman')}</span>
+          <span class="account-name">${escapeHtml(state.rsn || 'Fresh Ironman')}</span>
           <span class="account-mode">${escapeHtml(state.mode)}</span>
         </div>
         <div class="stat-strip">
@@ -1028,11 +1029,15 @@ function renderSidebar() {
 
     <div class="mobile-bar">
       <div class="mobile-top">
-        <div style="display:flex;align-items:center;gap:8px;">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0;">
           <div class="brand-mark" style="width:28px;height:28px;">${ICONS.helm}</div>
-          <div>
+          <div style="min-width:0;">
             <div class="brand-title" style="font-size:14px;">Ironman Companion</div>
-            <div class="brand-sub tabular">Cmb ${combat} · Total ${total} · ${qp} QP</div>
+            <div class="brand-sub meta-inline tabular">
+              <span>Cmb ${combat}</span>
+              <span>Total ${total}</span>
+              <span>${qp} QP</span>
+            </div>
           </div>
         </div>
         <button class="btn btn-sm" id="btn-refresh-wiki-mobile" ${wikiStatus.syncing ? 'disabled' : ''}>
@@ -1181,7 +1186,7 @@ function renderMilestoneCard(item, type) {
   }
 
   return `
-    <div class="osrs-window milestone-card ${ev.done || ev.skipped ? 'is-done' : ''}" data-open-drawer="${type}:${item.id}">
+    <div class="osrs-window milestone-card ${ev.done || ev.skipped ? 'is-done' : ''}" data-open-drawer="${type}:${item.id}" tabindex="0" role="button">
       <div class="milestone-head">
         <div class="milestone-head-left">
           ${item.icon ? `
@@ -1191,10 +1196,11 @@ function renderMilestoneCard(item, type) {
           ` : ''}
           <div style="min-width:0;">
             <h3 class="milestone-title">${escapeHtml(item.name)}</h3>
-            <div class="milestone-sub">
-              Phase ${item.phase} · ${escapeHtml(item.category || item.tier)}
-              ${item.playstyle === 'optional' ? ' · Optional' : ''}
-              ${kc !== null ? ` · <span class="tabular">${kc} KC</span>` : ''}
+            <div class="milestone-sub meta-inline">
+              <span>Phase ${item.phase}</span>
+              <span>${escapeHtml(item.category || item.tier)}</span>
+              ${item.playstyle === 'optional' ? '<span>Optional</span>' : ''}
+              ${kc !== null ? `<span class="tabular">${kc} KC</span>` : ''}
             </div>
           </div>
         </div>
@@ -1216,12 +1222,82 @@ function renderMilestoneCard(item, type) {
   `;
 }
 
+function renderActiveStepHero(step) {
+  if (!step) {
+    return `
+      <div class="osrs-window hero-step">
+        <h2 class="hero-step-title" style="cursor:default;">Optimal quest path complete</h2>
+        <p class="milestone-copy">Every step in the live OSRS Wiki Optimal Ironman Quest Guide is checked off. Explore Gear, Minigames, or Bosses for your next goal.</p>
+      </div>
+    `;
+  }
+
+  const isTrain = step.kind === 'train';
+  const inProgress = !isTrain && step.canonical && isQuestInProgress(step.canonical);
+  const manualOnly = !isTrain && isUntrackedStep(step);
+  const curLvl = isTrain && step.skill ? (state.skills[step.skill] || 1) : null;
+  const phaseObj = PHASES.find((p) => p.id === step.phase);
+
+  return `
+    <div class="osrs-window hero-step">
+      <div class="hero-step-top">
+        <span class="hero-step-kicker tabular">
+          <span>Step #${step.order}</span>
+          ${phaseObj ? `<span>${escapeHtml(phaseObj.short)}</span>` : ''}
+        </span>
+        <div class="hero-step-meta">
+          ${inProgress ? '<span class="meta-chip" style="color:var(--osrs-yellow);">In progress</span>' : ''}
+          ${manualOnly ? '<span class="meta-chip">Manual check</span>' : ''}
+          ${step.qp > 0 ? `<span class="meta-chip tabular">+${step.qp} QP</span>` : ''}
+          ${(step.levelGains || []).map((g) => `<span class="meta-chip tabular">${g.level} ${escapeHtml(g.skill)}</span>`).join('')}
+        </div>
+      </div>
+
+      <h2 class="hero-step-title" ${isTrain ? `data-toggle-step="${step.id}"` : `data-open-drawer="quest:${step.id}"`}>
+        ${escapeHtml(step.title)}
+      </h2>
+
+      ${isTrain && step.skill && step.targetLevel ? `
+        <div class="hero-step-meta meta-inline tabular">
+          <span>Current ${escapeHtml(step.skill)}: ${curLvl} / ${step.targetLevel}</span>
+          <span style="color:var(--osrs-yellow);">${Math.max(0, step.targetLevel - curLvl)} levels to go</span>
+        </div>
+      ` : (step.location || step.totalQp) ? `
+        <div class="hero-step-meta meta-inline">
+          ${step.location ? `<span>Location: ${escapeHtml(step.location)}</span>` : ''}
+          ${step.totalQp ? `<span class="tabular">Cumulative ${step.totalQp} QP</span>` : ''}
+        </div>
+      ` : ''}
+
+      ${!isTrain && (step.notesBlocks?.length || step.notes) ? `
+        <div class="osrs-parchment" style="font-size:13px;">
+          ${renderNoteBlocks(step, 'Ironman routing notes')}
+        </div>
+      ` : ''}
+
+      <div class="hero-step-actions">
+        <button class="btn btn-primary" data-toggle-step="${step.id}">Mark complete</button>
+        ${!isTrain ? `<button class="btn" data-open-drawer="quest:${step.id}">Open guide</button>` : ''}
+        ${!isTrain && step.wikiUrl ? `
+          <a class="btn btn-ghost" href="${escapeHtml(step.wikiUrl)}" target="_blank" rel="noopener noreferrer">
+            <span>OSRS Wiki</span>
+            ${ICONS.external}
+          </a>
+        ` : ''}
+        <button class="btn btn-ghost" data-skip-step="${step.id}">Skip step</button>
+      </div>
+    </div>
+  `;
+}
+
 function renderNextUpView() {
   const nextSteps = wikiGuide.steps
     .filter((s) => !isStepDone(s) && !state.skippedSteps[s.id])
     .slice(0, 5);
 
-  const currentPhaseId = nextSteps[0]?.phase || 5;
+  const activeStep = nextSteps[0] || null;
+  const upcomingSteps = nextSteps.slice(1);
+  const currentPhaseId = activeStep?.phase || 5;
   const currentPhase = PHASES.find((p) => p.id === currentPhaseId) || PHASES[0];
 
   const readyOrCloseMinigames = MINIGAMES
@@ -1239,12 +1315,12 @@ function renderNextUpView() {
   return `
     <header class="page-header">
       <div>
-        <h1 class="page-title">Next up for ${escapeHtml(state.rsn || 'your ironman')}</h1>
+        <h1 class="page-title">Next up for ${escapeHtml(state.rsn || 'your Ironman')}</h1>
         <p class="page-desc">${escapeHtml(currentPhase.short)}: ${escapeHtml(currentPhase.summary)}</p>
       </div>
       <div class="header-actions">
         ${isBrandNew ? `<button class="btn" data-preset="midgame">Preview mid-game account</button>` : ''}
-        <button class="btn btn-primary" data-nav="skills">Sync RSN or edit stats</button>
+        <button class="btn" data-nav="skills">Sync account</button>
       </div>
     </header>
 
@@ -1252,29 +1328,31 @@ function renderNextUpView() {
 
     ${isBrandNew ? `
       <div class="osrs-parchment section">
-        <strong>Starting fresh on Tutorial Island or Lumbridge:</strong> Follow the first 12 steps below straight from the live <a href="${escapeHtml(wikiGuide.sourceUrl)}" target="_blank" rel="noopener noreferrer">OSRS Wiki Optimal Ironman Quest Guide</a>. Grab the 10,000 gp from Stronghold of Security, open Varlamore and Sailing early, and skip slow level 1–30 skill training with quest rewards.
+        <strong>Starting fresh on Tutorial Island or Lumbridge:</strong> Follow the optimal steps below from the live <a href="${escapeHtml(wikiGuide.sourceUrl)}" target="_blank" rel="noopener noreferrer">OSRS Wiki Optimal Ironman Quest Guide</a>. Grab the 10,000 gp from Stronghold of Security, open Varlamore and Sailing early, and skip slow level 1–30 skill training with quest rewards.
       </div>
     ` : ''}
 
-    ${renderPhaseStrip(currentPhaseId)}
-
     <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">Next 5 steps in optimal ironman order</h2>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <a class="btn btn-sm btn-ghost" href="${escapeHtml(wikiGuide.sourceUrl)}" target="_blank" rel="noopener noreferrer">
-            <span>Wiki guide</span>
-            ${ICONS.external}
-          </a>
-          <button class="btn btn-sm btn-ghost" data-nav="quests">View all ${wikiGuide.steps.length} steps</button>
+      ${renderActiveStepHero(activeStep)}
+
+      ${upcomingSteps.length ? `
+        <div class="section-head" style="margin-top:20px;">
+          <h2 class="section-title">Up next after this</h2>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <a class="btn btn-sm btn-ghost" href="${escapeHtml(wikiGuide.sourceUrl)}" target="_blank" rel="noopener noreferrer">
+              <span>Wiki guide</span>
+              ${ICONS.external}
+            </a>
+            <button class="btn btn-sm btn-ghost" data-nav="quests">View all ${wikiGuide.steps.length} steps</button>
+          </div>
         </div>
-      </div>
-      <div class="osrs-window list-window">
-        ${nextSteps.length
-          ? nextSteps.map((s) => renderStepRow(s, true)).join('')
-          : '<div style="padding:20px;color:var(--text-secondary);">All optimal quest steps are checked off.</div>'}
-      </div>
+        <div class="osrs-window list-window">
+          ${upcomingSteps.map((s) => renderStepRow(s, true)).join('')}
+        </div>
+      ` : ''}
     </section>
+
+    ${renderPhaseStrip(currentPhaseId)}
 
     <section class="section">
       <div class="section-head">
@@ -1294,7 +1372,7 @@ function renderNextUpView() {
 
     <section class="section">
       <div class="section-head">
-        <h2 class="section-title">Bosses and gear upgrades on your radar</h2>
+        <h2 class="section-title">Bosses on your radar</h2>
         <button class="btn btn-sm btn-ghost" data-nav="bosses">All bosses</button>
       </div>
       ${readyOrCloseBosses.length ? `
@@ -1359,9 +1437,9 @@ function renderQuestsView() {
   return `
     <header class="page-header">
       <div>
-        <h1 class="page-title">Optimal ironman quest path</h1>
+        <h1 class="page-title">Optimal Ironman quest path</h1>
         <p class="page-desc">
-          Parsed from OSRS Wiki rev. <span class="tabular">${wikiGuide.revid}</span> (${wikiGuide.steps.length} quests and training breakpoints). Click any quest for routing notes and live wiki summary.
+          Parsed from OSRS Wiki rev. <span class="tabular">${wikiGuide.revid}</span> (${wikiGuide.steps.length} quests and training breakpoints). Click any quest for routing notes and live Wiki summary.
         </p>
       </div>
       <div class="header-actions">
@@ -1383,7 +1461,7 @@ function renderQuestsView() {
       <input class="input" id="quest-search" type="search" placeholder="Filter quests, skills, or notes" value="${escapeHtml(state.questSearch)}" />
       <button class="btn btn-sm ${state.questPhase === 0 ? 'btn-primary' : ''}" data-select-phase="0">All phases</button>
       <button class="btn btn-sm ${state.showDoneQuests ? 'btn-primary' : ''}" id="btn-toggle-done-quests">
-        ${state.showDoneQuests ? 'Showing completed' : 'Hide completed'}
+        ${state.showDoneQuests ? 'Hide completed' : 'Show completed'}
       </button>
       <span class="section-sub tabular" style="margin-left:auto;">${filtered.length} steps shown</span>
     </div>
@@ -1397,7 +1475,7 @@ function renderQuestsView() {
     <div class="osrs-window list-window">
       ${filtered.length
         ? filtered.map((s) => renderStepRow(s, false)).join('')
-        : '<div style="padding:24px;color:var(--text-secondary);">No matching steps in this phase. Toggle "Showing completed" or switch phases above.</div>'}
+        : '<div style="padding:24px;color:var(--text-secondary);">No matching steps in this phase. Select "Show completed" or switch phases above.</div>'}
     </div>
   `;
 }
@@ -1430,11 +1508,11 @@ function renderGearView() {
   const readyCount = GEAR_SLOTS.filter((s) => slotEvals[s.id].current).length;
   const clogCount = Object.keys(state.collectionLog || {}).length;
 
-  const styleStats = styleKey === 'melee'
-    ? `Atk ${state.skills.Attack || 1} · Str ${state.skills.Strength || 1} · Def ${state.skills.Defence || 1}`
+  const styleStatsItems = styleKey === 'melee'
+    ? [`Atk ${state.skills.Attack || 1}`, `Str ${state.skills.Strength || 1}`, `Def ${state.skills.Defence || 1}`]
     : styleKey === 'ranged'
-      ? `Rng ${state.skills.Ranged || 1} · Def ${state.skills.Defence || 1}`
-      : `Mag ${state.skills.Magic || 1} · Def ${state.skills.Defence || 1} · Pray ${state.skills.Prayer || 1}`;
+      ? [`Rng ${state.skills.Ranged || 1}`, `Def ${state.skills.Defence || 1}`]
+      : [`Mag ${state.skills.Magic || 1}`, `Def ${state.skills.Defence || 1}`, `Pray ${state.skills.Prayer || 1}`];
 
   const styleMeta = [
     ['melee', 'Melee', 'Attack'],
@@ -1506,7 +1584,7 @@ function renderGearView() {
     }
 
     return `
-      <div class="gear-row" data-open-drawer="gear:${styleKey}:${slotId}">
+      <div class="gear-row" data-open-drawer="gear:${styleKey}:${slotId}" tabindex="0" role="button">
         <div class="osrs-slot osrs-icon-slot">
           ${iconItem ? renderSprite(wikiIconUrl(iconItem.icon), 'osrs-sprite', iconItem.name) : ''}
         </div>
@@ -1523,7 +1601,7 @@ function renderGearView() {
             <div class="gear-item-meta">${escapeHtml(current.item.nuance)}</div>
           ` : `
             <div class="gear-item-name" style="color:var(--text-muted);">Starter shop or quest gear</div>
-            <div class="gear-item-meta">Click to view the full ${escapeHtml(slot.label.toLowerCase())} ladder and Ironman shortcuts.</div>
+            <div class="gear-item-meta">Select to view the full ${escapeHtml(slot.label.toLowerCase())} ladder and Ironman shortcuts.</div>
           `}
         </div>
         <div class="gear-row-next">
@@ -1534,17 +1612,14 @@ function renderGearView() {
   }).join('');
 
   return `
-    <header class="page-header">
+    <header class="page-header" style="margin-bottom:16px;">
       <div>
         <h1 class="page-title">Ironman gear progression</h1>
         <p class="page-desc">
-          Best realistically obtainable ${escapeHtml(style.label)} setup for ${escapeHtml(state.rsn || 'your ironman')}, separating equip levels from real Ironman obtainability. Click any slot for the full upgrade ladder.
+          Best obtainable ${escapeHtml(style.label)} setup for ${escapeHtml(state.rsn || 'your Ironman')}, separating equip levels from Ironman obtainability.
         </p>
       </div>
-      <div class="header-actions">
-        <span class="meta-chip tabular">${styleStats}</span>
-        ${clogCount > 0 ? `<span class="meta-chip tabular" style="color:var(--status-green);">${clogCount} CLog items synced</span>` : ''}
-      </div>
+      ${clogCount > 0 ? `<span class="meta-chip tabular" style="color:var(--status-green);">${clogCount} Collection Log items</span>` : ''}
     </header>
 
     ${renderNotice()}
@@ -1556,19 +1631,23 @@ function renderGearView() {
           <span>${lbl}</span>
         </button>
       `).join('')}
-      <span class="section-sub tabular" style="margin-left:auto;">${ownedCount}/11 owned · ${readyCount}/11 unlocked for stats</span>
+      <span class="section-sub meta-inline tabular" style="margin-left:auto;">
+        ${styleStatsItems.map((s) => `<span>${s}</span>`).join('')}
+        <span>${ownedCount}/11 owned</span>
+        <span>${readyCount}/11 unlocked</span>
+      </span>
     </div>
 
-    <div class="osrs-parchment section" style="margin-bottom:16px;">
-      <strong>${escapeHtml(style.label)} priorities:</strong> ${escapeHtml(style.summary)}
-      <div style="margin-top:6px;"><strong>Slayer task override:</strong> ${escapeHtml(style.slayerNote)}</div>
+    <div class="osrs-parchment gear-guidance">
+      <div><strong>${escapeHtml(style.label)} priorities:</strong> ${escapeHtml(style.summary)}</div>
+      <div class="gear-guidance-slayer"><strong>Slayer task override:</strong> ${escapeHtml(style.slayerNote)}</div>
     </div>
 
     <div class="gear-layout">
       <div class="osrs-window equip-panel">
         <div class="section-head" style="margin-bottom:0;">
           <h2 class="section-title">${escapeHtml(style.label)} equipment</h2>
-          <span class="section-sub">Click a slot</span>
+          <span class="section-sub">Select a slot</span>
         </div>
         <div class="equip-grid">
           ${paperdollHtml}
@@ -1636,8 +1715,8 @@ function renderBossesView() {
   return `
     <header class="page-header">
       <div>
-        <h1 class="page-title">Bosses and gear readiness</h1>
-        <p class="page-desc">Recommended combat levels, prerequisites, target drops, and when it is fine to move on. Click any boss for combat comparisons and live wiki details.</p>
+        <h1 class="page-title">Boss readiness</h1>
+        <p class="page-desc">Recommended combat levels, prerequisites, target drops, and when to move on. Select any boss for stat comparisons and live Wiki details.</p>
       </div>
     </header>
 
@@ -1647,7 +1726,7 @@ function renderBossesView() {
       ${[
         ['all', 'All bosses'],
         ['ready', 'Ready now'],
-        ['close', 'Unlocked or close'],
+        ['close', 'Ready or close'],
         ['core', 'Core progression'],
       ].map(([val, lbl]) => `
         <button class="btn btn-sm ${state.bossFilter === val ? 'btn-primary' : ''}" data-boss-filter="${val}">${lbl}</button>
@@ -1676,7 +1755,7 @@ function renderSkillsView() {
         <p class="page-desc">Sync quests, diaries, skills, and Collection Log drops from RuneProfile, plus Hiscores levels and boss KC from Wise Old Man, or edit any skill directly below.</p>
       </div>
       <div class="header-actions">
-        <button class="btn btn-sm" data-preset="fresh">Reset fresh iron</button>
+        <button class="btn btn-sm btn-ghost" data-preset="fresh">Reset fresh Ironman</button>
         <button class="btn btn-sm" data-preset="midgame">Load mid-game example</button>
         <button class="btn btn-sm" id="btn-export-backup">Export JSON</button>
       </div>
@@ -1699,8 +1778,8 @@ function renderSkillsView() {
           </button>
           <span class="section-sub" style="margin-left:auto;">${escapeHtml(state.lastSyncLabel)}</span>
         </form>
-        <div style="font-size:12px;color:var(--text-muted);margin-top:10px;line-height:1.5;">
-          <strong>Auto-syncing quests &amp; gear:</strong> Install the free <a href="https://runeprofile.com/" target="_blank" rel="noopener noreferrer">RuneProfile</a> plugin from the RuneLite Plugin Hub and log in once to auto-sync quests, diaries, and Collection Log drops — or click any quest in <em>Quest path</em> to mark all steps up to it complete in one click.
+        <div style="font-size:12px;color:var(--text-muted);margin-top:10px;line-height:1.5;max-width:68ch;">
+          <strong>Auto-syncing quests &amp; gear:</strong> Install the free <a href="https://runeprofile.com/" target="_blank" rel="noopener noreferrer">RuneProfile</a> plugin from the RuneLite Plugin Hub and log in once to auto-sync quests, diaries, and Collection Log drops — or select any quest in <em>Quest path</em> to mark all steps up to it complete in one click.
         </div>
       </div>
     </section>
@@ -1708,7 +1787,12 @@ function renderSkillsView() {
     <section class="section">
       <div class="section-head">
         <h2 class="section-title">Skills grid (vs. live Quest Cape targets)</h2>
-        <span class="section-sub tabular">Combat ${combat} · Total ${total} · ${qp} QP · ${skillsAtCap}/${totalCapSkills} quest caps met</span>
+        <span class="section-sub meta-inline tabular">
+          <span>Combat ${combat}</span>
+          <span>Total ${total}</span>
+          <span>${qp} QP</span>
+          <span>${skillsAtCap}/${totalCapSkills} quest caps met</span>
+        </span>
       </div>
 
       <div class="osrs-window skills-grid">
@@ -1793,7 +1877,7 @@ function renderDrawer() {
       </div>
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn btn-primary" data-toggle-milestone-done="${item.id}">${ev.done ? 'Mark incomplete' : 'Mark goal done'}</button>
+        <button class="btn btn-primary" data-toggle-milestone-done="${item.id}">${ev.done ? 'Mark incomplete' : 'Mark complete'}</button>
         <button class="btn" data-toggle-milestone-skip="${item.id}">${ev.skipped ? 'Unskip' : 'Skip for my route'}</button>
       </div>
     `;
@@ -1904,7 +1988,7 @@ function renderDrawer() {
     const headerIcon = info.current?.item.icon || info.next?.item.icon || null;
     item = {
       name: `${style.label} — ${info.slot.label}`,
-      category: `Ironman upgrade ladder · ${info.tiers.length} tiers`,
+      category: `Ironman upgrade ladder (${info.tiers.length} tiers)`,
       icon: headerIcon,
     };
     bodyHtml = `
@@ -2008,7 +2092,7 @@ function renderDrawer() {
   }
 
   return `
-    <div class="drawer-backdrop open" id="drawer-backdrop">
+    <div class="drawer-backdrop open ${drawerJustOpened ? 'is-entering' : ''}" id="drawer-backdrop">
       <aside class="osrs-window drawer" role="dialog" aria-label="${escapeHtml(item.name || item.title)}">
         <div class="drawer-head">
           <div class="milestone-head-left" style="align-items:center;">
@@ -2019,7 +2103,7 @@ function renderDrawer() {
             ` : ''}
             <div style="min-width:0;">
               <h2 class="drawer-title">${escapeHtml(item.name || item.title)}</h2>
-              <div class="milestone-sub">${type === 'quest' ? 'Optimal ironman quest guide' : escapeHtml(item.category || item.tier)}</div>
+              <div class="milestone-sub">${type === 'quest' ? 'Optimal Ironman quest guide' : escapeHtml(item.category || item.tier)}</div>
             </div>
           </div>
           <button class="btn btn-sm btn-ghost" id="btn-close-drawer" aria-label="Close panel">${ICONS.x}</button>
@@ -2069,6 +2153,7 @@ function render() {
     ${renderDrawer()}
   `;
 
+  drawerJustOpened = false;
   document.body.style.overflow = activeDrawer ? 'hidden' : '';
   document.querySelector('.mobile-tabs .nav-item.active')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
 
@@ -2125,12 +2210,21 @@ function bindEvents() {
   });
 
   document.querySelectorAll('[data-open-drawer]').forEach((el) => {
-    el.addEventListener('click', () => {
+    const trigger = () => {
       const raw = el.getAttribute('data-open-drawer') || '';
       const idx = raw.indexOf(':');
       if (idx === -1) return;
       openDrawer(raw.slice(0, idx), raw.slice(idx + 1));
-    });
+    };
+    el.addEventListener('click', trigger);
+    if (el.hasAttribute('tabindex')) {
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          trigger();
+        }
+      });
+    }
   });
 
   document.querySelectorAll('[data-gear-style]').forEach((el) => {
@@ -2183,6 +2277,17 @@ function bindEvents() {
 
   document.querySelectorAll('[data-preset]').forEach((el) => {
     el.addEventListener('click', () => applyPreset(el.getAttribute('data-preset')));
+  });
+
+  document.querySelectorAll('.skill-cell').forEach((cell) => {
+    cell.addEventListener('click', (e) => {
+      if (e.target.matches('input')) return;
+      const input = cell.querySelector('.skill-input');
+      if (input) {
+        input.focus();
+        input.select();
+      }
+    });
   });
 
   document.querySelectorAll('[data-skill-input]').forEach((input) => {
